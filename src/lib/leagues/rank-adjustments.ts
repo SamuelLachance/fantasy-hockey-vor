@@ -83,21 +83,35 @@ export function parseRankAdjustments(raw: unknown, slug: string): RankAdjustment
  * `insertAt` first at index `insertAt - 1`. Listed ids missing from `order`
  * are skipped and returned (the build and the board check both warn: a
  * projection refresh must never block a deploy on its own).
+ *
+ * A move keeps its direction: one decided as a push down (`insertAt` deeper
+ * than its `engineRank`) never lifts a player the engine already ranks at or
+ * below `insertAt`, and a push up never sinks one ranked at or above it —
+ * the row stays where the engine put it. On 2026-11-20 the in-season engine
+ * ranked Landeskog (moved down from 65 to 189 before the draft, "too
+ * optimistic") at 204, and the move lifted him to 189.
  */
 export function applyRankAdjustments<T>(
   order: readonly T[],
-  adjustments: readonly Pick<RankAdjustment, "id" | "insertAt">[],
+  adjustments: readonly (Pick<RankAdjustment, "id" | "insertAt"> & { engineRank?: number })[],
   idOf: (row: T) => number,
 ): { order: T[]; missing: number[] } {
+  const engineRankOf = new Map(order.map((r, i) => [idOf(r), i + 1]));
   const list = [...order];
   const moved: Array<{ row: T; insertAt: number }> = [];
   const missing: number[] = [];
   for (const a of adjustments) {
-    const i = list.findIndex((r) => idOf(r) === a.id);
-    if (i < 0) {
+    const now = engineRankOf.get(a.id);
+    if (now === undefined) {
       missing.push(a.id);
       continue;
     }
+    if (a.engineRank != null) {
+      const down = a.insertAt > a.engineRank;
+      const up = a.insertAt < a.engineRank;
+      if ((down && now >= a.insertAt) || (up && now <= a.insertAt)) continue;
+    }
+    const i = list.findIndex((r) => idOf(r) === a.id);
     moved.push({ row: list.splice(i, 1)[0]!, insertAt: a.insertAt });
   }
   // Stable sort: equal targets keep the file's order (the file check forbids them anyway).
