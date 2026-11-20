@@ -7,7 +7,7 @@
  * table's rows (pool + live rosters and picks + dynasty copy) and the
  * contracts file.
  */
-import { NON_PLAYING_ICONS, type SalaryCapConfig, type SlotCounts, type SlotId } from "./config";
+import type { SalaryCapConfig, SlotCounts, SlotId } from "./config";
 import type { DynastyMode } from "./dynasty-mode";
 import { salaryUsage, type ContractsFile, type SalaryUsage } from "./salary-cap";
 import { seatNeeds, type SeatNeedsResult } from "./seat-needs";
@@ -181,9 +181,8 @@ export interface StashCandidate {
  * above the league minimum) outweighs his points — the dynasty model's own
  * rule for stashing a player.
  *
- * `keep` (the lineup's G / D seats, say): never a player whose group would
- * then have fewer counted players able to play than its seats — the page
- * once advised sending down Vegas's only healthy counted goalie.
+ * `keep`: players never listed (`seatKeepers`, stash-keep.ts: the last
+ * healthy goalie a G seat needs, say).
  */
 export function stashCandidates(
   rows: readonly FantraxRow[],
@@ -191,26 +190,15 @@ export function stashCandidates(
   rules: SalaryCapConfig,
   contracts: ContractsFile,
   n = 6,
-  keep: Partial<Record<string, number>> = {},
+  keep: ReadonlySet<string> = new Set(),
 ): StashCandidate[] {
   const byId = new Map(rows.map((r) => [r.id, r]));
   const lam = contracts.lambda[0] ?? 0;
   const min = contracts.min[0] ?? 0;
   const out: StashCandidate[] = [];
   const counted = roster.filter((e) => rules.countedStatuses.includes(e.status));
-  const playable = (id: string) => {
-    const r = byId.get(id);
-    return !!r && !!r.team && !r.icons.some((i) => NON_PLAYING_ICONS.includes(i));
-  };
-  const inGroup = new Map<string, number>();
   for (const e of counted) {
-    if (!playable(e.id)) continue;
-    for (const g of byId.get(e.id)!.groups) inGroup.set(g, (inGroup.get(g) ?? 0) + 1);
-  }
-  const needed = (id: string) =>
-    playable(id) && (byId.get(id)?.groups ?? []).some((g) => keep[g] !== undefined && (inGroup.get(g) ?? 0) <= keep[g]!);
-  for (const e of counted) {
-    if (needed(e.id)) continue;
+    if (keep.has(e.id)) continue;
     const c = contracts.players[e.id];
     if (!c || !(c.c[0]! > 0)) continue;
     const r = byId.get(e.id);

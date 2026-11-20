@@ -20,7 +20,8 @@
  *
  * Run: npm run league:revalue [-- --league <slug>]
  */
-import { buildPublicInjuries, withPublicInjuries } from "../src/lib/fantrax/public-injuries";
+import { buildPublicInjuries } from "../src/lib/fantrax/public-injuries-build";
+import { withPublicInjuries } from "../src/lib/fantrax/public-injuries";
 import { existsSync, readFileSync } from "fs";
 import { writeFileAtomic } from "../src/lib/atomic-write";
 import { buildDailyPlan } from "../src/lib/fantrax/daily-plan";

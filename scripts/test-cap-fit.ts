@@ -9,8 +9,8 @@
  */
 import { readFileSync } from "fs";
 import { capFit, capFitByHand, countedValue, type CapFitPlayer } from "../src/lib/fantrax/cap-fit";
-import { buildDailyPlan, planCapFit, planWithCapFit, type DailyPlan, type PlanKit } from "../src/lib/fantrax/daily-plan";
-import { PLAN_KIT } from "../src/lib/fantrax/plan-kit";
+import { buildDailyPlan, planCapFit, type DailyPlan, type PlanKit } from "../src/lib/fantrax/daily-plan";
+import { PLAN_KIT, planWithCapFit } from "../src/lib/fantrax/plan-kit";
 import { SLAPSHOT, type SlotCounts, type SlotId } from "../src/lib/fantrax/config";
 import { seasonFp } from "../src/lib/fantrax/draft-inputs";
 import type { LineupCandidate } from "../src/lib/fantrax/lineup";

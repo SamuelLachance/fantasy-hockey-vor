@@ -10,7 +10,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { CAPTAINS_DYNASTY, FANTRAX_DEFAULT_TEAM_ID, FANTRAX_ICON, NHL_SEASON_ID } from "../src/lib/fantrax/config";
 import { buildDailyPlan } from "../src/lib/fantrax/daily-plan";
-import { buildPublicInjuries, injuryIcon, publicInjuriesApply, withPublicInjuries, type PublicInjuries } from "../src/lib/fantrax/public-injuries";
+import { injuryIcon, publicInjuriesApply, withPublicInjuries, type PublicInjuries } from "../src/lib/fantrax/public-injuries";
+import { buildPublicInjuries } from "../src/lib/fantrax/public-injuries-build";
 import type { LeagueSnapshot, ScheduleSnapshot, StateSnapshot, ValuesSnapshot } from "../src/lib/fantrax/snapshot-types";
 
 const load = <T>(f: string): T => JSON.parse(readFileSync(f, "utf8")) as T;

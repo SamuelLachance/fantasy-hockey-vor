@@ -11,7 +11,7 @@ import { existsSync, readFileSync } from "fs";
 import { join } from "path";
 import { writeFileAtomic } from "../src/lib/atomic-write";
 import { FANTRAX_LEAGUES } from "../src/lib/fantrax/config";
-import { buildPublicInjuries } from "../src/lib/fantrax/public-injuries";
+import { buildPublicInjuries } from "../src/lib/fantrax/public-injuries-build";
 import type { NhlIdsSnapshot } from "../src/lib/fantrax/snapshot-types";
 import { fantraxPaths } from "./fantrax-paths";
 

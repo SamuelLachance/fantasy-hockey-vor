@@ -51,7 +51,8 @@ import {
 } from "../src/lib/fantrax/config";
 import { fantraxLeagueArg, fantraxPaths } from "./fantrax-paths";
 import { buildDailyPlan, indexSchedule, lineupTarget, seasonFp } from "../src/lib/fantrax/daily-plan";
-import { buildPublicInjuries, withPublicInjuries } from "../src/lib/fantrax/public-injuries";
+import { buildPublicInjuries } from "../src/lib/fantrax/public-injuries-build";
+import { withPublicInjuries } from "../src/lib/fantrax/public-injuries";
 import { PLAN_KIT } from "../src/lib/fantrax/plan-kit";
 import { leagueVor } from "../src/lib/fantrax/points-vor";
 import {
