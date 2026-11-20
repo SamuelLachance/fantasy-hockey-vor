@@ -153,6 +153,27 @@ const snap = (players: Record<string, DynastyRecord>): DynastySnapshot => ({
     const firstId = ids[0]!;
     const malformed = dynastyGates({ ...gateInputs, snapshot: { ...inSeason, players: { ...dyn.players, [firstId]: { ...dyn.players[firstId]!, eG: [NaN] } } } });
     assert(malformed.errors.some(e => e.includes("malformed dynasty")), "in-season snapshots still reject corrupted records");
+    // Long-term top 100 younger than balanced, on the MEAN age: 1 year before
+    // the season, 0.25 once games count (checks.ts GATES.longTerm).
+    {
+      const order = (m: "balanced" | "longTerm") => Object.keys(dyn.players).sort((a, b) => dyn.players[a]!.rank[m] - dyn.players[b]!.rank[m]).slice(0, 100);
+      const bTop = new Set(order("balanced"));
+      const only = order("longTerm").filter((id) => !bTop.has(id));
+      const mean = (xs: string[], p: DynastySnapshot["players"]) => xs.reduce((t, id) => t + p[id]!.age, 0) / xs.length;
+      const gap0 = mean(order("balanced"), dyn.players) - mean(order("longTerm"), dyn.players);
+      /** The snapshot with the long-term-only players aged so that the mean gap is `g`. */
+      const withGap = (g: number, ytdGames: number): DynastySnapshot => {
+        const shift = ((gap0 - g) * 100) / only.length;
+        const players = { ...dyn.players };
+        for (const id of only) players[id] = { ...players[id]!, age: players[id]!.age + shift };
+        return { ...dyn, players, inputs: { ...dyn.inputs, ytdGames } };
+      };
+      const ageErr = (snap: DynastySnapshot) => dynastyGates({ ...gateInputs, snapshot: snap }).errors.some((e) => e.includes("mean age"));
+      assert(only.length > 0 && !ageErr(withGap(1.5, 0)), "pre-season: a 1.5-year gap passes");
+      assert(ageErr(withGap(0.7, 0)), "pre-season: a 0.7-year gap fails (1 year required)");
+      assert(!ageErr(withGap(0.4, 100)), "in season: a 0.4-year gap (a finished 2026-27) passes");
+      assert(ageErr(withGap(0.1, 100)), "in season: a 0.1-year gap (long-term no longer favours youth) fails");
+    }
     const recs = Object.entries(dyn.players);
     assert(recs.length > 800, `dynasty.json has ${recs.length} players`);
     const tooLong = recs.filter(([, r]) => explainFr(r).length > 220);

@@ -616,7 +616,16 @@ function checkSlapshotDynasty(path: string): { errors: string[]; warnings: strin
     }
   }
   if (values && s.inputs?.projectionsAt && s.inputs.projectionsAt !== values.projectionsAt) {
-    warns.push(`built on projections ${s.inputs.projectionsAt} (values.json has ${values.projectionsAt})`);
+    // The Slapshot build reads its universe from the CAPTAINS values.json
+    // (scripts/dynasty-inputs.ts dynastyPaths). When the Captains refresh
+    // failed and was restored, Slapshot was valued on the 2026-10-03
+    // projections for days behind a warning nobody read (λ 2.27-2.35 pts/M$
+    // instead of 1.19-1.38 on the day's projections). A day or more apart:
+    // another day's projections, an error; closer: a re-run of the same day.
+    const gapH = (Date.parse(values.projectionsAt ?? "") - Date.parse(s.inputs.projectionsAt)) / 3_600_000;
+    const msg = `built on projections ${s.inputs.projectionsAt} (values.json has ${values.projectionsAt})`;
+    if (!Number.isFinite(gapH) || Math.abs(gapH) >= 24) errs.push(`${msg} — the Captains values it reads are from another day (npm run league:sync -- --league captains-dynasty first)`);
+    else warns.push(msg);
   }
   // The baked plan carries the team's cap use (the home card and the first paint read it).
   if (CFG.salaryCap && today && !(today as { salary?: unknown }).salary) {
