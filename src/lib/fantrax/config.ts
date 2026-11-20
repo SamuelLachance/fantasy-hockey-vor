@@ -833,6 +833,19 @@ export function waiverMinDelta(cfg: { priors: { fpg: { F: number } } }, periodDa
   const days = Math.min(7, Math.max(3, periodDays));
   return Math.round(WAIVER_MIN_DELTA * scale * (days / 7) * 100) / 100;
 }
+/**
+ * Rest-of-season gain, in weeks of the weekly bar, that shows a target
+ * whose gain this period is under the bar (but not negative). The bar alone
+ * hid every add of a short period: on the 2026-11-20 snapshot (Captains
+ * period of 2 days left, Slapshot periods of 1-3 days) no Slapshot team of
+ * 12 sampled had a target in any of its next 4 periods, the best gains
+ * 0.8 vs a 0.85 bar while worth +31 to +33 over the season with an open
+ * roster spot; the Quebec Trashers' Colton Dach (+2.4 vs 3, +81 over the
+ * season, no drop) and Patrick Kane (+2.8, +77) were hidden too. Four weeks
+ * of the weekly bar (Captains 12 points, Slapshot ~7.9) keep a season-long
+ * gain of a few points (+2 to +4 over 20 weeks) out.
+ */
+export const WAIVER_MIN_ROS_WEEKS = 4;
 /** Players this young with this Ros% are dynasty assets, never suggested as drops. */
 export const DROP_PROTECT_MAX_AGE = 24;
 export const DROP_PROTECT_MIN_ROS = 30;

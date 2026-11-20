@@ -17,7 +17,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    # Which non-fatal refreshes fell back to the committed data (empty: none).
+    # Which non-fatal refreshes fell back to older data, last good or committed (empty: none).
     outputs:
       fallbacks: ${{ steps.inseason.outputs.fallback }}${{ steps.captains.outputs.fallback }}${{ steps.slapshot.outputs.fallback }}${{ steps.rosters.outputs.fallback }}
     permissions:
@@ -60,64 +60,135 @@ jobs:
       # refresh above. Each sync also rebuilds its league's dynasty values
       # (Captains ~30 s after its snapshot; Slapshot ~1 min before its plan,
       # with its salary-cap contracts) and its check gates both. Non-fatal: on
-      # failure that league's committed snapshot (already validated by
-      # `npm run check` above) is restored and used.
+      # failure that league's last good snapshot (else its committed one,
+      # already validated by `npm run check` above) is restored and used.
+
+      # The last snapshot of each refresh that passed its check, and the
+      # in-season update's cache of settled NHL stats rows (.cache/in-season),
+      # from the previous run (scripts/last-good.ts). A failed refresh ships
+      # that snapshot, not master's committed one: the daily runs never
+      # commit, and from 2026-11-16 the committed Captains fallback was the
+      # 2026-10-03 snapshot (seven-week-old rosters on the live page).
+      - name: Restore last good data
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .last-good
+            .cache/in-season
+          key: daily-data-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: daily-data-
+
       - name: In-season projections (non-fatal)
         id: inseason
         # Today's NHL stats, remaining schedule, injuries and estimated
         # returns on top of the frozen pre-season projections, before every
-        # league sync, board and dynasty build below reads them.
+        # league sync, board and dynasty build below reads them. 10 min: the
+        # stats REST pages by 100 rows since 2026-11-19; a run without the
+        # cache took 3 min 39 s on 2026-11-20 (one with it 47 s).
         run: |
-          if timeout 300 npm run season:update && npm run check:data; then
+          if timeout 600 npm run season:update && npm run check:data; then
+            npx tsx scripts/last-good.ts save inseason
             echo "In-season projections refreshed"
           else
             git checkout -- src/data/players.json public/player-details.json || true
-            echo "fallback=in-season-projections " >> "$GITHUB_OUTPUT"
-            echo "::warning::in-season projection update failed, using the committed projections"
+            if npx tsx scripts/last-good.ts restore inseason && npm run check:data; then
+              echo "fallback=in-season-projections(last-good) " >> "$GITHUB_OUTPUT"
+              echo "::warning::in-season projection update failed, using the last good projections"
+            else
+              git checkout -- src/data/players.json public/player-details.json || true
+              echo "fallback=in-season-projections(committed) " >> "$GITHUB_OUTPUT"
+              echo "::warning::in-season projection update failed, using the committed projections"
+            fi
           fi
 
+      # Captains: its snapshot, then its dynasty values (public/fantrax/
+      # dynasty.json, ~30 s), gated by its own check (schema, coverage of
+      # every rostered player, K, ranks). Captains runs first and its restore
+      # is recursive (src/data/fantrax, public/fantrax), so there is no fresh
+      # Slapshot data yet for it to discard; its last good set leaves the
+      # Slapshot folders out.
       - name: Refresh Captains Dynasty snapshot (non-fatal)
         id: captains
         run: |
           # 10 min budget (a sync takes ~1 min): a hung read counts as a failure.
           if timeout 600 npm run league:sync -- --league captains-dynasty \
             && npm run check:league:captains; then
+            npx tsx scripts/last-good.ts save captains
             echo "Captains Dynasty snapshot refreshed"
           else
             git checkout -- src/data/fantrax public/fantrax || true
-            echo "fallback=captains-snapshot " >> "$GITHUB_OUTPUT"
-            echo "::warning::captains-dynasty sync failed, using committed snapshot"
+            if npx tsx scripts/last-good.ts restore captains && npm run check:league:captains; then
+              echo "fallback=captains-snapshot(last-good) " >> "$GITHUB_OUTPUT"
+              echo "::warning::captains-dynasty sync or check failed, using the last good snapshot"
+            else
+              git checkout -- src/data/fantrax public/fantrax || true
+              echo "fallback=captains-snapshot(committed) " >> "$GITHUB_OUTPUT"
+              echo "::warning::captains-dynasty sync or check failed, using the committed snapshot"
+            fi
           fi
 
+      # Slapshot: about the same handful of fxea calls, then its own dynasty
+      # build (salary cap, ~1 min) before its plan, whose cap line reads the
+      # contracts that build derives, then its stand-alone draft page; gated by
+      # its own check (schema, cap, λ, coverage, and an error when its
+      # dynasty was valued on another day's projections: it reads the
+      # Captains values.json). Its restore names only its own files, so it
+      # cannot undo the Captains refresh above.
       - name: Refresh Slapshot snapshot (non-fatal)
         id: slapshot
         run: |
+          SLAP="src/data/fantrax/slapshot public/fantrax/slapshot src/data/dynasty/slapshot/pool.json public/slapshot-draft.html"
           if timeout 600 npm run league:sync -- --league slapshot \
             && npm run check:league:slapshot; then
+            npx tsx scripts/last-good.ts save slapshot
             echo "Slapshot snapshot refreshed"
           else
-            git checkout -- src/data/fantrax/slapshot public/fantrax/slapshot src/data/dynasty/slapshot/pool.json public/slapshot-draft.html || true
-            echo "fallback=slapshot-snapshot " >> "$GITHUB_OUTPUT"
-            echo "::warning::slapshot sync failed, using committed snapshot"
+            git checkout -- $SLAP || true
+            if npx tsx scripts/last-good.ts restore slapshot && npm run check:league:slapshot; then
+              echo "fallback=slapshot-snapshot(last-good) " >> "$GITHUB_OUTPUT"
+              echo "::warning::slapshot sync or check failed, using the last good snapshot"
+            else
+              git checkout -- $SLAP || true
+              echo "fallback=slapshot-snapshot(committed) " >> "$GITHUB_OUTPUT"
+              echo "::warning::slapshot sync or check failed, using the committed snapshot"
+            fi
           fi
 
       # Who the NHL lists today (every club's roster and prospect list, then
       # the public player search index for the rest of each organisation:
       # 65 requests >= 1.2 s apart): the Light the Lamp list's players
-      # without a projection (rookies, call-ups) and current clubs, rebuilt
-      # into board.json / pool.json by build:pages. Non-fatal: the script
-      # never writes a partial file, and on any failure the committed
-      # snapshot is restored and used.
+      # without a projection (call-ups, waiver-wire rookies) and current
+      # clubs, rebuilt into board.json / pool.json by build:pages. Non-fatal:
+      # the script never writes a partial file, and on any failure the last
+      # good (else the committed) snapshot is restored and used.
       - name: Refresh NHL rosters (non-fatal)
         id: rosters
         run: |
           if timeout 300 npm run nhl:rosters && npm run check:draft-board; then
+            npx tsx scripts/last-good.ts save rosters
             echo "NHL rosters refreshed"
           else
             git checkout -- src/data/nhl-rosters.json || true
-            echo "fallback=nhl-rosters " >> "$GITHUB_OUTPUT"
-            echo "::warning::NHL roster refresh failed, using committed snapshot"
+            if npx tsx scripts/last-good.ts restore rosters && npm run check:draft-board; then
+              echo "fallback=nhl-rosters(last-good) " >> "$GITHUB_OUTPUT"
+              echo "::warning::NHL roster refresh failed, using the last good snapshot"
+            else
+              git checkout -- src/data/nhl-rosters.json || true
+              echo "fallback=nhl-rosters(committed) " >> "$GITHUB_OUTPUT"
+              echo "::warning::NHL roster refresh failed, using committed snapshot"
+            fi
           fi
+
+      # Saved even when a refresh failed: the sets that failed keep the
+      # snapshot they restored.
+      - name: Save last good data
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .last-good
+            .cache/in-season
+          key: daily-data-${{ github.run_id }}-${{ github.run_attempt }}
 
       # build:pages also regenerates public/slapshot-draft.html from the
       # dynasty.json being deployed (build-slapshot-draft-page.ts), so the
@@ -150,7 +221,7 @@ jobs:
   # deploy, but a fallback used to be only a ::warning:: nobody reads: the
   # site served the committed projections for weeks. The site is deployed
   # either way; this job turns the run red (GitHub's failure notification)
-  # when it shipped committed data instead of fresh data.
+  # when it shipped older data (last good or committed) instead of fresh data.
   alert:
     needs: [build, deploy]
     if: ${{ always() && needs.build.outputs.fallbacks != '' }}
@@ -160,5 +231,5 @@ jobs:
         env:
           FALLBACKS: ${{ needs.build.outputs.fallbacks }}
         run: |
-          echo "::error::Deployed with the committed data for: $FALLBACKS(the refresh failed, see the warnings of the build job)"
+          echo "::error::Deployed with older data for: $FALLBACKS(the refresh failed, see the warnings of the build job; the site shows each league's sync date in amber when it is late)"
           exit 1

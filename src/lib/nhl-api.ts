@@ -1,3 +1,5 @@
+import { fetchAllStatsRest } from "./nhl-stats-rest";
+
 export const NHL_TEAMS = [
   "ANA", "BOS", "BUF", "CAR", "CBJ", "CGY", "CHI", "COL", "DAL", "DET",
   "EDM", "FLA", "LAK", "MIN", "MTL", "NJD", "NSH", "NYI", "NYR", "OTT",
@@ -215,28 +217,33 @@ export function seasonIdToLabel(seasonId: number): string {
 /** Regular season only — omitting gameTypeId aggregates playoffs into totals. */
 const REGULAR_SEASON = "%20and%20gameTypeId=2";
 
+/**
+ * Every row of a stats REST report. `limit=-1` used to return it in one page;
+ * since about 2026-11-19 the server caps every page at 100 rows, so a season
+ * report is read page by page with a stable sort and a short read throws
+ * (src/lib/nhl-stats-rest.ts). Each page goes through fetchJson (throttle,
+ * retries, the optional disk cache).
+ */
+async function fetchStatsReport<T>(url: string): Promise<T[]> {
+  return (await fetchAllStatsRest(url, (u) => fetchJson<{ data: Array<T & Record<string, unknown>>; total: number }>(u))).data;
+}
+
 export async function fetchSkaterSummaries(
   seasonId: number,
 ): Promise<RawSkaterSummary[]> {
-  const url = `${STATS_BASE}/skater/summary?cayenneExp=seasonId=${seasonId}${REGULAR_SEASON}&limit=-1`;
-  const data = await fetchJson<{ data: RawSkaterSummary[] }>(url);
-  return data.data;
+  return fetchStatsReport<RawSkaterSummary>(`${STATS_BASE}/skater/summary?cayenneExp=seasonId=${seasonId}${REGULAR_SEASON}`);
 }
 
 export async function fetchSkaterRealtime(
   seasonId: number,
 ): Promise<RawSkaterRealtime[]> {
-  const url = `${STATS_BASE}/skater/realtime?cayenneExp=seasonId=${seasonId}${REGULAR_SEASON}&limit=-1`;
-  const data = await fetchJson<{ data: RawSkaterRealtime[] }>(url);
-  return data.data;
+  return fetchStatsReport<RawSkaterRealtime>(`${STATS_BASE}/skater/realtime?cayenneExp=seasonId=${seasonId}${REGULAR_SEASON}`);
 }
 
 export async function fetchSkaterFaceoffs(
   seasonId: number,
 ): Promise<RawSkaterFaceoffs[]> {
-  const url = `${STATS_BASE}/skater/faceoffpercentages?cayenneExp=seasonId=${seasonId}${REGULAR_SEASON}&limit=-1`;
-  const data = await fetchJson<{ data: RawSkaterFaceoffs[] }>(url);
-  return data.data;
+  return fetchStatsReport<RawSkaterFaceoffs>(`${STATS_BASE}/skater/faceoffpercentages?cayenneExp=seasonId=${seasonId}${REGULAR_SEASON}`);
 }
 
 export async function fetchSkaterStatReport(
@@ -244,11 +251,9 @@ export async function fetchSkaterStatReport(
   seasonId: number,
 ): Promise<Array<Record<string, unknown> & { playerId: number }>> {
   try {
-    const url = `${STATS_BASE}/skater/${report}?cayenneExp=seasonId=${seasonId}${REGULAR_SEASON}&limit=-1`;
-    const data = await fetchJson<{
-      data: Array<Record<string, unknown> & { playerId: number }>;
-    }>(url);
-    return data.data;
+    return await fetchStatsReport<Record<string, unknown> & { playerId: number }>(
+      `${STATS_BASE}/skater/${report}?cayenneExp=seasonId=${seasonId}${REGULAR_SEASON}`,
+    );
   } catch {
     return [];
   }
@@ -257,9 +262,7 @@ export async function fetchSkaterStatReport(
 export async function fetchGoalieSummaries(
   seasonId: number,
 ): Promise<RawGoalieSummary[]> {
-  const url = `${STATS_BASE}/goalie/summary?cayenneExp=seasonId=${seasonId}${REGULAR_SEASON}&limit=-1`;
-  const data = await fetchJson<{ data: RawGoalieSummary[] }>(url);
-  return data.data;
+  return fetchStatsReport<RawGoalieSummary>(`${STATS_BASE}/goalie/summary?cayenneExp=seasonId=${seasonId}${REGULAR_SEASON}`);
 }
 
 export async function fetchTeamStandings(): Promise<TeamStanding[]> {

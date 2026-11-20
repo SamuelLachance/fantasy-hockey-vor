@@ -7,7 +7,7 @@
  */
 import { readFileSync } from "fs";
 import { join } from "path";
-import { CAPTAINS_DYNASTY, eligibleSlots, FANTRAX_DEFAULT_TEAM_ID, IR_ELIGIBLE_ICONS, NHL_SEASON_ID, SLAPSHOT, waiverMinDelta } from "../src/lib/fantrax/config";
+import { CAPTAINS_DYNASTY, eligibleSlots, FANTRAX_DEFAULT_TEAM_ID, IR_ELIGIBLE_ICONS, NHL_SEASON_ID, SLAPSHOT, WAIVER_MIN_ROS_WEEKS, waiverMinDelta } from "../src/lib/fantrax/config";
 import { buildDailyPlan, indexSchedule, pickupAvailable, planCtx, type DailyPlan, type PlanInputs } from "../src/lib/fantrax/daily-plan";
 import { PLAN_KIT } from "../src/lib/fantrax/plan-kit";
 import { streamerWeek } from "../src/lib/fantrax/streamer-week";
@@ -58,7 +58,13 @@ for (const l of [plan.baseLineup, ...(plan.lineup ? [plan.lineup] : [])]) {
 }
 assert(plan.legality.fixes.every((id) => plan.legality.movableFromMinors.includes(id) || plan.legality.healthyOnIr.includes(id)), "fixes come from Minors / IR");
 assert(plan.waivers.minDelta === 3, `Captains keeps its 3-point bar (${plan.waivers.minDelta})`);
-assert(plan.waivers.targets.every((t) => t.delta >= 3), "waiver targets clear the 3 FP bar");
+// Over the bar this period, or not negative this period with four weeks of
+// the bar over the rest of the season (WAIVER_MIN_ROS_WEEKS: a short period
+// holds one or two games).
+assert(
+  plan.waivers.targets.every((t) => t.delta >= 3 || (t.delta >= 0 && t.ros >= WAIVER_MIN_ROS_WEEKS * 3)),
+  "waiver targets clear the 3 FP bar, or 12 FP over the season",
+);
 // Ranked on the season (this period + the rest), never a net loss, and a
 // target that costs points after the period says so.
 assert(plan.waivers.targets.every((t) => t.delta + t.ros >= -0.05), "no target loses points over the season");
@@ -196,10 +202,13 @@ if (plan.scoringPeriod?.number === 1) {
   assert(plan.scoringPeriod.firstDay === "2026-09-29" && plan.scoringPeriod.lastDay === "2026-10-11", "period 1 runs Sep 29 → Oct 11");
   assert(torontoDateOfIso(sp1.end) === "2026-10-12", "its end instant falls on Oct 12");
 }
+// The cap of the plan's own scoring period (the first one only before the
+// season: in season the plan's period is a later one, whose cap a change to
+// period 1 never reaches).
 const capWith = (gpMax: number) =>
   buildDailyPlan({
     ...input,
-    league: { ...league, scoringPeriods: league.scoringPeriods.map((p, i) => (i === 0 ? { ...p, gpMax } : p)) },
+    league: { ...league, scoringPeriods: league.scoringPeriods.map((p) => (p.number === (plan.scoringPeriod?.number ?? league.scoringPeriods[0]!.number) ? { ...p, gpMax } : p)) },
   }).cap!;
 assert(capWith(1).gpBinds, "a tiny cap binds");
 assert(!capWith(10_000).gpBinds, "a huge cap does not");

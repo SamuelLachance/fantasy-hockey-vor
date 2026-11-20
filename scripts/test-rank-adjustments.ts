@@ -52,6 +52,17 @@ const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ id: i + 1 }))
   assert.deepEqual(ids(miss.order), [1, 2, 3]);
 }
 
+// 2b. A move keeps its direction (Landeskog, 2026-11-20: decided 65 → 189,
+//     the in-season engine put him at 204 and the move lifted him to 189).
+{
+  const down = { id: 5, engineRank: 1, insertAt: 3 };
+  assert.deepEqual(ids(applyRankAdjustments(rows(6), [down], (r) => r.id).order), [1, 2, 3, 4, 5, 6], "a push down never lifts a row the engine ranks deeper");
+  assert.deepEqual(ids(applyRankAdjustments(rows(6), [{ ...down, id: 1 }], (r) => r.id).order), [2, 3, 1, 4, 5, 6], "a push down still applies above its target");
+  const up = { id: 2, engineRank: 6, insertAt: 4 };
+  assert.deepEqual(ids(applyRankAdjustments(rows(6), [up], (r) => r.id).order), [1, 2, 3, 4, 5, 6], "a push up never sinks a row the engine ranks higher");
+  assert.deepEqual(ids(applyRankAdjustments(rows(6), [{ ...up, id: 6 }], (r) => r.id).order), [1, 2, 3, 6, 4, 5], "a push up still applies below its target");
+}
+
 // 3. Bridged values: evenly spaced between the unadjusted neighbours; runs at an end take their one neighbour.
 {
   const v = bridgeValues([10, 99, 99, 4, 3, -7], [false, true, true, false, false, true]);

@@ -48,8 +48,9 @@ export const GATES = {
    */
   top200ProspectsLongTerm: [20, 55] as const,
   /**
-   * Long-term mode (audit 2026-09-25): its top 100 is at least this much
-   * younger (median age) than the balanced top 100, and nobody whose value
+   * Long-term mode (audit 2026-09-25): its top 100 is at least `youngerBy`
+   * years younger (MEAN age) than the balanced top 100 before the season,
+   * `youngerByInSeason` once NHL games count, and nobody whose value
    * ends within two seasons (≥ 80% of the summed eG in 2026-27 and 2027-28)
    * ranks in its top `shortLivedMaxRank`. 140 = the top of Ovechkin's
    * long-term reference band (build-dynasty.ts, [140, 400]): he sat at #151
@@ -64,8 +65,24 @@ export const GATES = {
    * far more often, params games.roleAbsent) took 5-17 long-term points off
    * the young part-timers around him (Fraser Minten #122 → #147, Josh Doan
    * #137 → #146), so his own value (84.7 → 87.3) lands on #129-130.
+   *
+   * Mean, not median, since 2026-11-20: the median of 100 sat on a cliff
+   * (balanced ages[49..50] = 26.5 / 26.9), so one player crossing rank 50
+   * moved it 0.4 years and the gate failed and passed on alternate runs
+   * (2026-11-16 to 11-19: 25.6 vs 26.5, then 25.6 vs 26.9 on the same model).
+   * Measured gaps of the mean: 1.73 years on the season-opening snapshot
+   * (2026-10-03, 27.29 vs 25.56); 0.71 on 2026-11-20 with complete stats
+   * (26.40 vs 25.69, clubs ~20 games in). Most of that drop is the season's
+   * information (rescoring the 11-20 snapshot with a full 2026-27 still
+   * ahead gives 0.84, not 1.73); the rest is the shrinking 2026-27, which
+   * weighs w0 = 1 in balanced and 0.2 in long-term: rescoring the 11-20
+   * snapshot (DV = Σ w_t δ^t E[G_t], exact from its eG) with 50%, 20% and
+   * 0% of the season left gives 0.72, 0.57 and 0.39. So 1 year before the
+   * season (1.73 measured), 0.25 in season: below the 0.39 a finished
+   * season leaves, above the ~0 of a long-term mode that no longer favours
+   * youth (w1 / δ wired to the balanced values).
    */
-  longTerm: { youngerBy: 1, shortLivedMaxRank: 120 },
+  longTerm: { youngerBy: 1, youngerByInSeason: 0.25, shortLivedMaxRank: 120 },
   spearmanAdp: 0.75,
   spearmanKeep: 0.78,
   spearmanRos: 0.55,
@@ -191,12 +208,13 @@ export function dynastyGates(inp: GateInputs): GateResult {
   }
 
   // long-term mode: younger than balanced, no two-season rentals near the top
-  const medAge = (rs: DynastyRecord[]) => [...rs.map((r) => r.age)].sort((a, b) => a - b)[rs.length >> 1] ?? 0;
+  const meanAge = (rs: DynastyRecord[]) => (rs.length ? Math.round((rs.reduce((t, r) => t + r.age, 0) / rs.length) * 100) / 100 : 0);
   const ltTop = byRank("longTerm").slice(0, 100).map((x) => x.r);
-  stats.top100MedianAgeBalanced = medAge(top100);
-  stats.top100MedianAgeLongTerm = medAge(ltTop);
-  if (!(stats.top100MedianAgeLongTerm <= stats.top100MedianAgeBalanced - GATES.longTerm.youngerBy)) {
-    errors.push(`long-term top 100 median age ${stats.top100MedianAgeLongTerm} not ${GATES.longTerm.youngerBy} year younger than balanced ${stats.top100MedianAgeBalanced}`);
+  stats.top100MeanAgeBalanced = meanAge(top100);
+  stats.top100MeanAgeLongTerm = meanAge(ltTop);
+  const youngerBy = (s.inputs.ytdGames ?? 0) > 0 ? GATES.longTerm.youngerByInSeason : GATES.longTerm.youngerBy;
+  if (!(stats.top100MeanAgeLongTerm <= stats.top100MeanAgeBalanced - youngerBy)) {
+    errors.push(`long-term top 100 mean age ${stats.top100MeanAgeLongTerm} not ${youngerBy} year younger than balanced ${stats.top100MeanAgeBalanced}`);
   }
   const shortLived = byRank("longTerm")
     .slice(0, GATES.longTerm.shortLivedMaxRank)

@@ -880,6 +880,24 @@ function replacementLevels(
     const accepts = profile.slotEligibility[slot];
     if (accepts && accepts.length > 0) levels[slot] = bestOf(accepts);
   }
+  // A flex seat follows the chains too: when a broader flex seat (Util)
+  // holds a player this one accepts (a forward), losing this seat's starter
+  // is covered by moving him over and refilling the broader seat, so F is
+  // replaced at Util's level when that is higher. Without it F sat BELOW the
+  // positions it feeds once the best undrafted defenseman beat every
+  // undrafted forward (2026-11-20: F −3.871, C / LW / RW / Util −3.847): a
+  // winger was worth 0.024 more at F than at his own seat, and a lineup of
+  // one hand-moved winger did not add up to his published VOR.
+  for (const slot of ["F", "Util"] as const) {
+    const accepts = profile.slotEligibility[slot];
+    if (!accepts || accepts.length === 0) continue;
+    for (const other of ["F", "Util"] as const) {
+      const wider = profile.slotEligibility[other];
+      if (other === slot || !wider || !accepts.every((p) => wider.includes(p))) continue;
+      const holdsOne = (starters.get(other) ?? []).some((v) => v.positions.some((p) => accepts.includes(p)));
+      if (holdsOne && (levels[other] ?? -Infinity) > (levels[slot] ?? -Infinity)) levels[slot] = levels[other];
+    }
+  }
   return levels;
 }
 

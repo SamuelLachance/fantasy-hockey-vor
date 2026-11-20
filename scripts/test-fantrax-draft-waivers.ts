@@ -170,6 +170,22 @@ assert(full[0]?.drop?.id === "d1" && full[0].drop.action === "minors" && near(fu
     },
   );
   assert(two.map((t) => t.id).join() === "fb,fa", "fb (+4 now, +20 later) ranks above fa (+5 now, nothing later)");
+
+  // A short period (one game) under the bar: the season-long gain carries the
+  // add once minRos is set (2026-11-20: Colton Dach +2.4 vs 3, +81 later, hidden).
+  const oneDay: WaiverDay[] = [{ candidates: now, wwUsable: true, poolCandidate: (id) => (id === "fb" ? cand("fb", "D", 1, "FA") : null) }];
+  const shortOpts = {
+    slotCounts: { ...slotCounts, D: 2 },
+    needsDrop: false,
+    drops: [],
+    minDelta: 3,
+    rosDays: [{ candidates: later, wwUsable: true, weight: 10, poolCandidate: (id: string) => (id === "fb" ? cand("fb", "D", 2) : null) }],
+  };
+  const fb = [{ id: "fb", status: "FA" as const, fpg: 2 }];
+  assert(waiverTargets(oneDay, fb, shortOpts).length === 0, "without minRos a +1 period gain stays under the bar of 3");
+  const carried = waiverTargets(oneDay, fb, { ...shortOpts, minRos: 12 });
+  assert(carried[0]?.id === "fb" && near(carried[0].delta, 1) && near(carried[0].ros, 20), "+1 now, +20 later: shown once minRos (12) is met");
+  assert(waiverTargets(oneDay, fb, { ...shortOpts, minRos: 25 }).length === 0, "+20 later stays under a minRos of 25");
 }
 
 // ---- waivers under a games cap (FX-3): every lineup player plays one game.

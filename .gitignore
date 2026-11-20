@@ -59,3 +59,6 @@ src/data/ml/gamelog-cache/
 
 # NHL box scores cached by scripts/fetch-nhl-game-logs.ts (backtests)
 .cache/
+
+# Daily workflow: last snapshot of each refresh that passed its check (scripts/last-good.ts, actions/cache)
+.last-good/

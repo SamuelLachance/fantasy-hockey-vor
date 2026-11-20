@@ -1,5 +1,7 @@
 import { ExternalLink } from "lucide-react";
 import type { ReactNode } from "react";
+import { DataFreshness } from "@/components/site/DataFreshness";
+import { leagueDataStamps } from "@/lib/leagues/freshness-data";
 import { SCORING_TITLE, leagueChips, type LeagueEntry } from "@/lib/leagues/registry";
 import { LeagueSwitcher } from "./LeagueSwitcher";
 
@@ -12,7 +14,8 @@ const ACCENT: Record<LeagueEntry["accent"], string> = {
 /**
  * Top of every tab of a league: platform · format · scoring · teams, the
  * league name (a paragraph: each tab owns the page's h1), the link to the
- * league on its platform, the league switcher and the kind's own block.
+ * league on its platform, the league switcher, the late-data notice (amber,
+ * only when the daily refresh fell behind) and the kind's own block.
  */
 export function LeagueShellHeader({
   entry,
@@ -53,6 +56,7 @@ export function LeagueShellHeader({
           </a>
         ) : null}
       </div>
+      <DataFreshness stamps={leagueDataStamps(entry)} platform={entry.platform} />
       {children}
     </div>
   );

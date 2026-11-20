@@ -8,10 +8,14 @@ import type { LiveOverlay } from "../src/lib/fantrax/live";
 
 const load = <T>(file: string): T => JSON.parse(readFileSync(file, "utf8")) as T;
 const base = load<DailyPlan>("src/data/fantrax/today.json");
+// The committed snapshot, dated as the one this test was written on
+// (2026-10-03, before `now`): a daily sync moves its dates past `now`, and a
+// future date is "unknown", never "stale".
+const SNAPSHOT_AT = "2026-10-03T05:15:32.846Z";
 const bundle: LeagueSnapshotBundle = {
   league: load("src/data/fantrax/league.json"),
-  state: load("public/fantrax/state.json"),
-  values: load("public/fantrax/values.json"),
+  state: { ...load<LeagueSnapshotBundle["state"]>("public/fantrax/state.json"), fetchedAt: SNAPSHOT_AT },
+  values: { ...load<LeagueSnapshotBundle["values"]>("public/fantrax/values.json"), projectionsAt: SNAPSHOT_AT },
   schedule: load("public/fantrax/schedule-20262027.json"),
   contracts: null,
 };

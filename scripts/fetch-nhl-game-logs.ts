@@ -17,6 +17,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
 import { join } from "path";
 import { parseArgs } from "util";
+import { fetchAllStatsRest } from "../src/lib/nhl-stats-rest";
 
 const UA = "fantasy-hockey-vor-backtest/1.0 (personal fantasy hockey research; static site, no login)";
 const BASE = "https://api.nhle.com/stats/rest/en";
@@ -35,18 +36,23 @@ let last = 0;
 async function getJson(url: string, file: string): Promise<{ data: Array<Record<string, unknown>>; total: number }> {
   const raw = join(CACHE_DIR, "raw", file);
   if (existsSync(raw)) return JSON.parse(readFileSync(raw, "utf8"));
-  const wait = last + GAP_MS - Date.now();
-  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  // The server pages by 100 rows whatever `limit` says: every page, stable
+  // sort, a short read throws (src/lib/nhl-stats-rest.ts).
+  const j = await fetchAllStatsRest(url, (u) => getPage(u, file));
+  mkdirSync(join(CACHE_DIR, "raw"), { recursive: true });
+  writeFileSync(raw, JSON.stringify(j));
+  return j;
+}
+async function getPage(url: string, file: string): Promise<{ data: Array<Record<string, unknown>>; total: number }> {
   for (let attempt = 0; ; attempt++) {
+    const wait = last + GAP_MS - Date.now();
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
     last = Date.now();
     try {
       const res = await fetch(url, { headers: { "User-Agent": UA, Accept: "application/json" } });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const j = (await res.json()) as { data: Array<Record<string, unknown>>; total: number };
       if (!Array.isArray(j.data)) throw new Error("no data");
-      if (j.data.length < j.total) throw new Error(`short page ${j.data.length}/${j.total}`);
-      mkdirSync(join(CACHE_DIR, "raw"), { recursive: true });
-      writeFileSync(raw, JSON.stringify(j));
       return j;
     } catch (e) {
       if (attempt >= 3) throw e;
@@ -57,7 +63,7 @@ async function getJson(url: string, file: string): Promise<{ data: Array<Record<
 }
 
 const url = (report: string, game: boolean, exp: string) =>
-  `${BASE}/${report}?isAggregate=false&isGame=${game}&start=0&limit=-1&cayenneExp=${encodeURIComponent(exp)}`;
+  `${BASE}/${report}?isAggregate=false&isGame=${game}&cayenneExp=${encodeURIComponent(exp)}`;
 
 /** Monday-to-Sunday windows covering the regular season (Oct 1 - Apr 30). */
 function weeks(season: number): Array<[string, string]> {

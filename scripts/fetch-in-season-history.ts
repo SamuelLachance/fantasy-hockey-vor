@@ -18,6 +18,7 @@
  */
 import { existsSync, mkdirSync, writeFileSync } from "fs";
 import { join } from "path";
+import { fetchAllStatsRest, StatsRestOverflow } from "../src/lib/nhl-stats-rest";
 
 const UA = "fantasy-hockey-vor in-season backtest (personal read-only helper; github.com/SamuelLachance/fantasy-hockey-vor)";
 const arg = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
@@ -28,7 +29,9 @@ const AGG_SEASONS = (arg("agg-seasons") ?? "20172018,20182019,20192020,20202021,
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let last = 0;
-async function get(url: string): Promise<{ data: unknown[]; total: number }> {
+/** Every row of a report: the server pages by 100 whatever `limit` says (src/lib/nhl-stats-rest.ts). */
+const get = (url: string) => fetchAllStatsRest<Record<string, unknown>>(url, getPage);
+async function getPage(url: string): Promise<{ data: Array<Record<string, unknown>>; total: number }> {
   for (let attempt = 0; attempt < 4; attempt++) {
     const wait = last + 1150 - Date.now();
     if (wait > 0) await sleep(wait);
@@ -36,7 +39,7 @@ async function get(url: string): Promise<{ data: unknown[]; total: number }> {
     try {
       const res = await fetch(url, { headers: { "User-Agent": UA, Accept: "application/json" } });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return (await res.json()) as { data: unknown[]; total: number };
+      return (await res.json()) as { data: Array<Record<string, unknown>>; total: number };
     } catch (err) {
       console.warn(`retry ${attempt + 1}: ${url.slice(0, 140)} (${(err as Error).message})`);
       await sleep(3000 * (attempt + 1));
@@ -48,13 +51,15 @@ const iso = (d: Date) => d.toISOString().slice(0, 10);
 
 async function windowRows(kind: string, report: string, season: string, from: Date, to: Date): Promise<unknown[]> {
   const exp = encodeURIComponent(`seasonId=${season} and gameTypeId=2 and gameDate>="${iso(from)}" and gameDate<"${iso(to)}"`);
-  const j = await get(`https://api.nhle.com/stats/rest/en/${kind}/${report}?isAggregate=false&isGame=true&start=0&limit=-1&cayenneExp=${exp}`);
-  if ((j.total >= 10000 || j.data.length < j.total) && to.getTime() - from.getTime() > 86400000) {
+  try {
+    return (await get(`https://api.nhle.com/stats/rest/en/${kind}/${report}?isAggregate=false&isGame=true&cayenneExp=${exp}`)).data;
+  } catch (err) {
+    // 10,000 rows or more in the window: halve it (a short read throws as is).
+    if (!(err instanceof StatsRestOverflow) || to.getTime() - from.getTime() <= 86400000) throw err;
     const mid = new Date((from.getTime() + to.getTime()) / 2);
     mid.setUTCHours(0, 0, 0, 0);
     return [...(await windowRows(kind, report, season, from, mid)), ...(await windowRows(kind, report, season, mid, to))];
   }
-  return j.data;
 }
 
 export async function gameReport(dir: string, kind: string, report: string, season: string): Promise<void> {
@@ -75,7 +80,7 @@ export async function seasonReport(dir: string, kind: string, report: string, se
   const f = join(dir, `nhlstats-${kind}-${report}-${season}-season.json`);
   if (existsSync(f)) return;
   const j = await get(
-    `https://api.nhle.com/stats/rest/en/${kind}/${report}?isAggregate=false&isGame=false&start=0&limit=-1&cayenneExp=seasonId=${season}%20and%20gameTypeId=2`,
+    `https://api.nhle.com/stats/rest/en/${kind}/${report}?isAggregate=false&isGame=false&cayenneExp=seasonId=${season}%20and%20gameTypeId=2`,
   );
   console.log(kind, report, season, "season", j.data.length);
   writeFileSync(f, JSON.stringify(j.data));

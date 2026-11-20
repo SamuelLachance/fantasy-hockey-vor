@@ -78,9 +78,17 @@ assert.equal(startingSeatCount(board), 14);
   assert.ok(sv.mineTotal > sv.averageTotal, "elite goalie raises team SV%");
   const gaa = withG.find((s) => s.cat === "goalsAgainstAverage")!;
   assert.ok(gaa.mineTotal < gaa.averageTotal && gaa.diff > 0, "…and lowers GAA (positive diff)");
-  const snipers = board.players.filter((p) => !p.pos.includes("G") && !p.pos.includes("D")).slice(0, 7);
+  // Seven of the top 40 forwards who block the least: BLK is their need. (The
+  // seven first by rank did it before the season; on 2026-11-20 they held
+  // Matthews, +0.76 in blocks, and their BLK gap fell under the 0.25 bar.)
+  const blkAt = board.categories.skater.indexOf("blocks" as never);
+  const snipers = board.players
+    .filter((p) => !p.pos.includes("G") && !p.pos.includes("D"))
+    .slice(0, 40)
+    .sort((x, y) => x.z[blkAt]! - y.z[blkAt]!)
+    .slice(0, 7);
   const targets = categoryTargets(teamCategoryStrength(board, buildLineup(board, snipers)));
-  assert.ok(targets.includes("blocks"), `seven top forwards → target BLK (${targets})`);
+  assert.ok(targets.includes("blocks"), `seven top forwards who block the least → target BLK (${targets})`);
 }
 
 // A seat is only filled when the player beats its waiver replacement: a
@@ -88,15 +96,20 @@ assert.equal(startingSeatCount(board), 14);
 // with a negative slot VOR. Values as the lineup reads them (a hand-moved
 // row counts at its adjusted worth: `effectiveValue`).
 {
-  const util = board.replacement.Util!;
-  const fourD = board.players.filter((p) => p.pos.includes("D")).slice(0, 4);
+  // In season the best undrafted skater can be a defenseman (2026-11-20:
+  // D = Util = -3.847) and no D sits below the Util level: the rule is then
+  // played on the board with its D replacement set 0.3 under Util.
+  const bd: typeof board =
+    board.replacement.D! < board.replacement.Util! ? board : { ...board, replacement: { ...board.replacement, D: board.replacement.Util! - 0.3 } };
+  const util = bd.replacement.Util!;
+  const fourD = bd.players.filter((p) => p.pos.includes("D")).slice(0, 4);
   // Positive-VOR D below the Util level: from the board when it has two,
   // otherwise two rows built inside that band from a real D (the band is
   // narrow when the D and Util replacements are close).
-  const dRepl = board.replacement.D!;
+  const dRepl = bd.replacement.D!;
   assert.ok(dRepl < util, "the D replacement sits below the Util one");
-  const boardWeak = board.players.filter((p) => p.pos.includes("D") && p.vor > 0 && effectiveValue(p) < util);
-  const template = board.players.find((p) => p.pos.includes("D") && !p.adjusted)!;
+  const boardWeak = bd.players.filter((p) => p.pos.includes("D") && p.vor > 0 && effectiveValue(p) < util);
+  const template = bd.players.find((p) => p.pos.includes("D") && !p.adjusted)!;
   const inBand = (k: number) => {
     const value = Math.round((util - ((util - dRepl) * (k + 1)) / 3) * 100) / 100;
     return { ...template, id: -(k + 1), name: `D test ${k + 1}`, value, vor: Math.round((value - dRepl) * 100) / 100 };
@@ -104,12 +117,12 @@ assert.equal(startingSeatCount(board), 14);
   const weakDs = boardWeak.length >= 2 ? boardWeak : [inBand(0), inBand(1)];
   const weakD = weakDs[0]!;
   assert.ok(weakD.vor > 0 && effectiveValue(weakD) < util, "a positive-VOR D below the Util replacement exists");
-  const roster = [...fourD, ...board.players.filter((p) => p.pos.includes("C")).slice(0, 2)];
-  const before = lineupScore(board, buildLineup(board, roster));
-  const lineup = buildLineup(board, [...roster, weakD]);
+  const roster = [...fourD, ...bd.players.filter((p) => p.pos.includes("C")).slice(0, 2)];
+  const before = lineupScore(bd, buildLineup(bd, roster));
+  const lineup = buildLineup(bd, [...roster, weakD]);
   assert.equal(lineup.starters.Util.length, 0, "Util left to waivers");
   assert.ok(lineup.bench.some((p) => p.id === weakD.id), "weak fifth D benched");
-  const gain = lineupScore(board, lineup) - before;
+  const gain = lineupScore(bd, lineup) - before;
   assert.ok(Math.abs(gain - BENCH_SKATER_SHARE * weakD.vor) < 1e-9, `gain = bench share (${gain})`);
   // Two such D for the last D seat + Util: the better one keeps the D
   // seat, the other is benched (Util stays with waivers).
@@ -117,16 +130,16 @@ assert.equal(startingSeatCount(board), 14);
   // and a tie is broken by id, not by the unrounded VOR.)
   const hi = weakDs[0];
   const lo = weakDs.find((p) => effectiveValue(p) < effectiveValue(hi!));
-  const strongD = board.players.filter((p) => p.pos.includes("D")).slice(0, 3);
+  const strongD = bd.players.filter((p) => p.pos.includes("D")).slice(0, 3);
   for (const order of [[lo!, hi!], [hi!, lo!]]) {
-    const pair = buildLineup(board, [...strongD, ...order]);
+    const pair = buildLineup(bd, [...strongD, ...order]);
     assert.ok(pair.starters.D.some((p) => p.id === hi!.id), "better weak D keeps the D seat");
     assert.ok(pair.bench.some((p) => p.id === lo!.id), "worse weak D benched");
     assert.equal(pair.starters.Util.length, 0);
   }
   for (const slot of ["C", "LW", "RW", "F", "D", "Util", "G"] as const) {
     for (const p of lineup.starters[slot]) {
-      assert.ok(effectiveValue(p) - (board.replacement[slot] ?? 0) >= 0, `${p.name} seated at ${slot} below replacement`);
+      assert.ok(effectiveValue(p) - (bd.replacement[slot] ?? 0) >= 0, `${p.name} seated at ${slot} below replacement`);
     }
   }
 }
@@ -136,13 +149,18 @@ assert.equal(startingSeatCount(board), 14);
   assert.equal(lineupScore(board, buildLineup(board, [])), 0);
   const goalies = board.players.filter((p) => p.pos.includes("G")).slice(0, 4);
   const two = lineupScore(board, buildLineup(board, goalies.slice(0, 2)));
-  const three = lineupScore(board, buildLineup(board, goalies.slice(0, 3)));
+  // The goalie benched is the one the lineup sits (values and VOR are
+  // rounded apart: 2026-11-20 Wallstedt 4.40 / Kochetkov 4.39 swap places).
+  const benchedVor = (lineup: ReturnType<typeof buildLineup>, k: number) => lineup.bench.filter((p) => p.pos.includes("G"))[k]!.vor;
+  const lineup3 = buildLineup(board, goalies.slice(0, 3));
+  const three = lineupScore(board, lineup3);
   assert.ok(
-    Math.abs(three - two - BENCH_GOALIE_SHARES[0] * goalies[2]!.vor) < 1e-9,
+    Math.abs(three - two - BENCH_GOALIE_SHARES[0] * benchedVor(lineup3, 0)) < 1e-9,
     "third goalie counts at the bench-goalie share",
   );
-  const four = lineupScore(board, buildLineup(board, goalies));
-  assert.ok(Math.abs(four - three - BENCH_GOALIE_SHARES[1] * goalies[3]!.vor) < 1e-9);
+  const lineup4 = buildLineup(board, goalies);
+  const four = lineupScore(board, lineup4);
+  assert.ok(Math.abs(four - two - BENCH_GOALIE_SHARES[0] * benchedVor(lineup4, 0) - BENCH_GOALIE_SHARES[1] * benchedVor(lineup4, 1)) < 1e-9, "fourth goalie at the second bench share");
   assert.ok(BENCH_SKATER_SHARE > 0 && BENCH_SKATER_SHARE < 1);
 }
 

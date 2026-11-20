@@ -56,8 +56,8 @@
  * `{ responses: [{ match, body }] }` (first `match` contained in the decoded
  * URL; none: the request fails), with no network and no wait.
  */
-import { existsSync, readFileSync, writeFileSync } from "fs";
-import { join } from "path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
+import { dirname, join } from "path";
 import {
   defaultGamesOut,
   GOALIE_K,
@@ -77,6 +77,7 @@ import {
 import { NEWCOMER_USAGE_K, newcomerRates, newcomerShare } from "../src/lib/inseason/newcomer";
 import { gamesShareNow, restOfSeasonRates, USAGE_STATS, usageNow, type Usage, type UsageStat } from "../src/lib/inseason/skater";
 import { gamesFromRows, priorUsageOf, playedFlags, trimCurrentAbsence } from "../src/lib/inseason/live";
+import { fetchAllStatsRest } from "../src/lib/nhl-stats-rest";
 
 const UA = "fantasy-hockey-vor (personal read-only helper; github.com/SamuelLachance/fantasy-hockey-vor)";
 const SEASON_ID = "20262027";
@@ -90,11 +91,26 @@ const SEASON_GAMES = 82;
 const MAX_NEWCOMER_LOOKUPS = 40;
 /** The two seasons before, for each skater's ice time and PP time before this one. */
 const PRIOR_SEASON_IDS = ["20252026", "20242025"];
+/**
+ * Stats REST rows already read on an earlier day (IN_SEASON_HTTP_CACHE, default
+ * .cache/in-season under the root; actions/cache keeps it between runs):
+ * the game-by-game ice time of days that are over, and the two prior
+ * seasons' aggregates, which never change. Since the server pages by 100
+ * the game-by-game report alone is ~90 pages in late November (≈ 2 min at
+ * 1.1 s a request) and grows by ~80 pages a month, past the step's budget
+ * by January; with the cache a day reads only its last few days. An
+ * offline replay uses none unless IN_SEASON_HTTP_CACHE names a directory.
+ */
+const CACHE_DIR = process.env.IN_SEASON_HTTP_CACHE ?? (process.env.IN_SEASON_REPLAY ? null : join(root, ".cache", "in-season"));
+/** Days this far back are final (late stat corrections aside): their rows are cached, newer ones read again. */
+const SETTLED_DAYS = 3;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const REPLAY = process.env.IN_SEASON_REPLAY
   ? (JSON.parse(readFileSync(process.env.IN_SEASON_REPLAY, "utf8")) as { responses: Array<{ match: string; body: unknown }> }).responses
   : null;
+/** Waits before each retry of a 5xx / 429 / network failure (the 2026-11-18 run died on one HTTP 520). */
+const RETRY_MS = [3000, 10000, 30000];
 async function getJson<T>(url: string): Promise<T> {
   if (REPLAY) {
     const u = decodeURIComponent(url);
@@ -102,11 +118,43 @@ async function getJson<T>(url: string): Promise<T> {
     if (!hit) throw new Error(`${url}: not in the replay`);
     return structuredClone(hit.body) as T;
   }
-  const res = await fetch(url, { headers: { "User-Agent": UA, Accept: "application/json" } });
-  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
-  const out = (await res.json()) as T;
-  await sleep(1100);
-  return out;
+  for (let attempt = 0; ; attempt++) {
+    let res: Response | null = null;
+    let err: unknown = null;
+    try {
+      res = await fetch(url, { headers: { "User-Agent": UA, Accept: "application/json" } });
+    } catch (e) {
+      err = e;
+    }
+    const retryable = !res || res.status === 429 || res.status >= 500;
+    if (retryable && attempt < RETRY_MS.length) {
+      console.warn(`retry ${attempt + 1}: ${url.slice(0, 120)} (${res ? `HTTP ${res.status}` : (err as Error).message})`);
+      await sleep(RETRY_MS[attempt]);
+      continue;
+    }
+    if (!res) throw err;
+    if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+    const out = (await res.json()) as T;
+    await sleep(1100);
+    return out;
+  }
+}
+type Row = Record<string, number | string | null>;
+/** Every row of a stats REST report: pages of 100, stable sort, a short read throws (src/lib/nhl-stats-rest.ts). */
+const statsRest = (url: string) => fetchAllStatsRest<Row>(url, (u) => getJson<{ data: Row[]; total?: number }>(u));
+function readCache<T>(name: string): T | null {
+  if (!CACHE_DIR) return null;
+  try {
+    return JSON.parse(readFileSync(join(CACHE_DIR, name), "utf8")) as T;
+  } catch {
+    return null;
+  }
+}
+function writeCache(name: string, body: unknown): void {
+  if (!CACHE_DIR) return;
+  const f = join(CACHE_DIR, name);
+  mkdirSync(dirname(f), { recursive: true });
+  writeFileSync(f, JSON.stringify(body));
 }
 const fold = (s: string) =>
   s
@@ -162,12 +210,12 @@ async function main() {
   const currentById = new Map(current.players.map((p) => [p.id, p]));
 
   // ---- this season's stats to date
-  const q = `limit=-1&cayenneExp=seasonId=${SEASON_ID}%20and%20gameTypeId=2`;
-  type Row = Record<string, number | string | null>;
-  const summary = (await getJson<{ data: Row[] }>(`https://api.nhle.com/stats/rest/en/skater/summary?${q}`)).data;
-  const realtime = (await getJson<{ data: Row[] }>(`https://api.nhle.com/stats/rest/en/skater/realtime?${q}`)).data;
-  const faceoffs = (await getJson<{ data: Row[] }>(`https://api.nhle.com/stats/rest/en/skater/faceoffwins?${q}`).catch(() => ({ data: [] as Row[] }))).data;
-  const goalies = (await getJson<{ data: Row[] }>(`https://api.nhle.com/stats/rest/en/goalie/summary?${q}`)).data;
+  const q = `cayenneExp=seasonId=${SEASON_ID}%20and%20gameTypeId=2`;
+  const summary = (await statsRest(`https://api.nhle.com/stats/rest/en/skater/summary?${q}`)).data;
+  const realtime = (await statsRest(`https://api.nhle.com/stats/rest/en/skater/realtime?${q}`)).data;
+  const faceoffs = (await statsRest(`https://api.nhle.com/stats/rest/en/skater/faceoffwins?${q}`).catch(() => ({ data: [] as Row[] }))).data;
+  const goalies = (await statsRest(`https://api.nhle.com/stats/rest/en/goalie/summary?${q}`)).data;
+  console.log(`stats to date: ${summary.length} skaters (${realtime.length} realtime, ${faceoffs.length} faceoffs), ${goalies.length} goalies`);
   const rt = new Map(realtime.map((r) => [Number(r.playerId), r]));
   const fo = new Map(faceoffs.map((r) => [Number(r.playerId), r]));
   const sk = new Map<number, Live>();
@@ -213,35 +261,47 @@ async function main() {
   }
 
   // ---- his role, game by game: ice time and PP time of every skater game
-  // this season (time-on-ice report, isGame, month windows halved while one
-  // holds 10,000 rows), and of the two seasons before (aggregates). Without
+  // this season (time-on-ice report, isGame, half-month windows of ~4,500
+  // rows read in pages of 100, days already settled from the cache), and of
+  // the two seasons before (aggregates, cached). Without
   // them (report down) every role ratio is 1 and the games share falls back
   // to the season totals (K 30); the rates keep the per-stat K and the
   // regressed shooting % of src/lib/inseason/skater.ts.
   const schedIso = (JSON.parse(readFileSync(SCHEDULE, "utf8")) as { games: Array<[string, string, string]> }).games.map((g) => g[0]).sort();
   const isoDay = (d: Date) => d.toISOString().slice(0, 10);
-  async function gameRows(from: Date, to: Date): Promise<Row[]> {
+  // The window used to be halved while it held 10,000 rows or a short page,
+  // down to one day, whose short page was then kept as is: a read is now
+  // complete or it throws (fetchAllStatsRest).
+  const gameRows = async (from: Date, to: Date): Promise<Row[]> => {
     const exp = encodeURIComponent(`seasonId=${SEASON_ID} and gameTypeId=2 and gameDate>="${isoDay(from)}" and gameDate<"${isoDay(to)}"`);
-    const j = await getJson<{ data: Row[]; total: number }>(
-      `https://api.nhle.com/stats/rest/en/skater/timeonice?isAggregate=false&isGame=true&start=0&limit=-1&cayenneExp=${exp}`,
-    );
-    if ((j.total >= 10000 || j.data.length < j.total) && to.getTime() - from.getTime() > 86400000) {
-      const mid = new Date((from.getTime() + to.getTime()) / 2);
-      mid.setUTCHours(0, 0, 0, 0);
-      return [...(await gameRows(from, mid)), ...(await gameRows(mid, to))];
-    }
-    return j.data;
-  }
+    return (await statsRest(`https://api.nhle.com/stats/rest/en/skater/timeonice?isAggregate=false&isGame=true&cayenneExp=${exp}`)).data;
+  };
+  /** The fields of a game row the update reads (all the cache keeps). */
+  const GAME_FIELDS = ["playerId", "gameId", "gameDate", "teamAbbrev", "timeOnIce", "ppTimeOnIce"];
+  const slim = (r: Row): Row => Object.fromEntries(GAME_FIELDS.map((k) => [k, r[k] ?? null]));
+  type GameCache = { seasonId: string; through: string; rows: Row[] };
+  const GAME_CACHE = `toi-games-${SEASON_ID}.json`;
   let usageRows: Row[] | null = null;
   try {
     const first = new Date(`${(schedIso[0] ?? now.toISOString()).slice(0, 10)}T00:00:00Z`);
     first.setUTCDate(first.getUTCDate() - 1);
     const end = new Date(now.getTime() + 2 * 86400000);
-    usageRows = [];
-    for (let from = first; from < end; ) {
-      const to = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + 1, 1));
-      usageRows.push(...(await gameRows(from, to < end ? to : end)));
+    const settled = isoDay(new Date(nowMs - SETTLED_DAYS * 86400000));
+    // A cache from a later day than this one (a replay, a clock) is ignored.
+    const c = readCache<GameCache>(GAME_CACHE);
+    const cache = c && c.seasonId === SEASON_ID && Array.isArray(c.rows) && typeof c.through === "string" && c.through <= settled ? c : null;
+    usageRows = cache ? [...cache.rows] : [];
+    for (let from = cache ? new Date(`${cache.through}T00:00:00Z`) : first; from < end; ) {
+      // Half-month windows (1st and 16th): a busy month holds ~9,000 rows,
+      // close to the 10,000 one query can count.
+      const next = from.getUTCDate() < 16 ? Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), 16) : Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + 1, 1);
+      const to = new Date(Math.min(next, end.getTime()));
+      usageRows.push(...(await gameRows(from, to)).map(slim));
       from = to;
+    }
+    console.log(`game-by-game ice time: ${usageRows.length} rows (${cache ? `${cache.rows.length} from the cache, through ${cache.through}` : "no cache"})`);
+    if (settled > isoDay(first)) {
+      writeCache(GAME_CACHE, { seasonId: SEASON_ID, through: settled, rows: usageRows.filter((r) => String(r.gameDate ?? "") < settled) } satisfies GameCache);
     }
   } catch (err) {
     usageRows = null;
@@ -251,7 +311,12 @@ async function main() {
   const priorAgg = new Map<number, Array<{ gp: number; toi: number; pp: number } | undefined>>();
   for (const [i, season] of PRIOR_SEASON_IDS.entries()) {
     try {
-      const rows = (await getJson<{ data: Row[] }>(`https://api.nhle.com/stats/rest/en/skater/timeonice?limit=-1&cayenneExp=seasonId=${season}%20and%20gameTypeId=2`)).data;
+      const name = `toi-season-${season}.json`;
+      let rows = readCache<Row[]>(name);
+      if (!Array.isArray(rows)) {
+        rows = (await statsRest(`https://api.nhle.com/stats/rest/en/skater/timeonice?cayenneExp=seasonId=${season}%20and%20gameTypeId=2`)).data;
+        writeCache(name, rows.map((r) => ({ playerId: r.playerId, gamesPlayed: r.gamesPlayed, timeOnIce: r.timeOnIce, ppTimeOnIce: r.ppTimeOnIce })));
+      }
       for (const r of rows) {
         const id = Number(r.playerId);
         if (!priorAgg.has(id)) priorAgg.set(id, []);

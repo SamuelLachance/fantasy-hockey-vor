@@ -154,16 +154,20 @@ for (let i = 1; i < res.players.length; i++) {
 for (const p of res.players.filter((x) => x.modelSlot != null)) {
   assert.ok(p.vor >= -1e-9, `drafted ${p.name} has VOR ≥ 0 (${p.vor})`);
 }
-// Flex levels = best undrafted player the slot accepts; a position's
-// effective level is at least its own best undrafted player, and exactly a
-// flex level when that flex slot seats one of its players.
+// Flex levels = best undrafted player the slot accepts, and F follows the
+// chain through Util like a position does (a forward at Util moves to F, Util
+// is refilled with the best undrafted skater); a position's effective level
+// is at least its own best undrafted player, and exactly a flex level when
+// that flex slot seats one of its players.
 const rl = res.replacementLevels;
 const undraftedSkaters = res.players.filter((p) => p.modelSlot == null && !p.isGoalie);
 const bestUndrafted = (ok: (p: (typeof res.players)[number]) => boolean) =>
   Math.max(...undraftedSkaters.filter(ok).map((p) => p.value));
 const isFwd = (p: (typeof res.players)[number]) => p.positions.some((x) => x !== "D");
-assert.equal(rl.F, bestUndrafted(isFwd));
+const fwdAtUtil = res.players.some((p) => p.modelSlot === "Util" && isFwd(p));
+assert.equal(rl.F, Math.max(bestUndrafted(isFwd), fwdAtUtil ? bestUndrafted(() => true) : -Infinity));
 assert.equal(rl.Util, bestUndrafted(() => true));
+assert.ok(["C", "LW", "RW"].every((pos) => rl.F! >= rl[pos as "C"]! - 1e-12 || !fwdAtUtil), "F never below the forward seats it feeds");
 for (const pos of ["C", "LW", "RW", "D"] as const) {
   const raw = bestUndrafted((p) => p.positions.includes(pos));
   assert.ok(rl[pos]! >= raw - 1e-12, `${pos} effective ≥ own waiver level`);
@@ -330,7 +334,14 @@ assert.ok(
   real.players.some((p) => p.modelSlot === "F" && p.positions.includes("C")),
   "a centre is seated at F",
 );
-assert.equal(realRl.C, realRl.F, "C replaced at the F level");
+// The best flex seat holding a centre sets his level: F, or Util when a
+// centre sits there and Util's refill (best undrafted skater, D included)
+// beats F's. Before the season Util's refill was a forward (C = F); on
+// 2026-11-20 the best undrafted D beat every undrafted forward (Util -3.847,
+// F -3.871), so C = Util.
+const cAtUtil = real.players.some((p) => p.modelSlot === "Util" && p.positions.includes("C"));
+assert.equal(realRl.C, Math.max(realRl.F!, cAtUtil ? realRl.Util! : -Infinity), "C replaced at its best flex level (F, or Util)");
+assert.ok(realRl.C! >= realRl.F!, "C never below the F level");
 assert.ok(!real.players.some((p) => p.modelSlot === "Util" && p.positions.includes("D")), "no D at Util");
 const realUndraftedD = real.players.filter((p) => p.modelSlot == null && p.positions.includes("D"));
 assert.equal(realRl.D, Math.max(...realUndraftedD.map((p) => p.value)), "D keeps its own level");
@@ -348,10 +359,16 @@ assert.ok(soValues.size > realGoalies.length * 0.8, "shutouts no longer collapse
 
 const top10 = real.players.slice(0, 10);
 assert.ok(top10.every((p) => !p.isGoalie), "no goalie in the top 10");
-assert.ok(
-  top10.some((p) => p.name === "Nathan MacKinnon") && top10.some((p) => p.name === "Connor McDavid"),
-  "MacKinnon and McDavid in the top 10",
-);
+// In season the board is the rest of the season: a star out hurt loses the
+// games he misses (MacKinnon, out until 12-12, was #25 on 2026-11-20), so a
+// star with an injury needs only the top 30.
+const starTop = (name: string) => {
+  const p = data.players.find((x: { name: string }) => x.name === name) as { inSeason?: { injury?: { gamesOut?: number } | null } } | undefined;
+  const hurt = (p?.inSeason?.injury?.gamesOut ?? 0) > 0;
+  const rank = real.players.findIndex((x) => x.name === name) + 1;
+  return rank > 0 && rank <= (hurt ? 30 : 10);
+};
+assert.ok(starTop("Nathan MacKinnon") && starTop("Connor McDavid"), "MacKinnon and McDavid in the top 10 (top 30 while injured)");
 const goalieRanks = real.players.filter((p) => p.isGoalie).map((p) => p.rank);
 // < 100 since 2026-10-02 (was < 60): the board's save% is now shrunk toward
 // the league (spread 0.0022), so the derived weight falls to ~0.43 and the
