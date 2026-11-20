@@ -78,6 +78,16 @@ export function LeagueHomeCard({ card, children }: { card: HomeCardData; childre
 
       {children}
 
+      {card.todo ? (
+        <div className="rounded-xl border border-cyan-400/25 bg-cyan-400/[0.06] p-3">
+          <Link href={`${leagueTabPath(card.slug, card.todo.tab, card.search)}#${card.todo.hash}`} prefetch={false} className="home-cta">
+            Quoi faire aujourd’hui
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </Link>
+          <p className="mt-1 text-sm text-slate-300">{card.todo.text}</p>
+        </div>
+      ) : null}
+
       {card.note ? (
         <p className="text-sm">
           <Link
@@ -115,11 +125,7 @@ export function LeagueHomeCard({ card, children }: { card: HomeCardData; childre
         <ul className="flex flex-wrap gap-2">
           {card.tabs.map((t) => (
             <li key={t.tab}>
-              <Link
-                href={leagueTabPath(card.slug, t.tab, card.search)}
-                prefetch={false}
-                className="inline-flex min-h-11 items-center rounded-full border border-white/10 bg-white/5 px-3 text-sm text-slate-200 transition motion-reduce:transition-none hover:border-cyan-400/40 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
-              >
+              <Link href={leagueTabPath(card.slug, t.tab, card.search)} prefetch={false} className="home-tab">
                 {t.label}
               </Link>
             </li>

@@ -76,9 +76,10 @@ export function DecisionBrief({ plan }: { plan: DailyPlan }) {
           </p>
           <h2 id="bureau-du-dg-titre" className="mt-1 text-xl font-semibold tracking-tight text-white sm:text-2xl">Quoi faire aujourd’hui</h2>
         </div>
+        {/* Phones: the sources sit under the actions (and an old snapshot is action 1). */}
         <a
           href="#fiabilite"
-          className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-3 text-xs font-medium ${brief.staleSnapshot ? "border-rose-400/30 bg-rose-500/10 text-rose-200" : sourcesNeedWork ? "border-amber-400/25 bg-amber-400/5 text-amber-200" : "border-emerald-400/25 bg-emerald-400/5 text-emerald-200"}`}
+          className={`max-sm:hidden inline-flex min-h-11 items-center gap-2 rounded-full border px-3 text-xs font-medium ${brief.staleSnapshot ? "border-rose-400/30 bg-rose-500/10 text-rose-200" : sourcesNeedWork ? "border-amber-400/25 bg-amber-400/5 text-amber-200" : "border-emerald-400/25 bg-emerald-400/5 text-emerald-200"}`}
         >
           <ShieldCheck className="h-4 w-4" aria-hidden="true" />
           {sourcesNeedWork ? `${sourcesNeedWork} source${sourcesNeedWork > 1 ? "s" : ""} à vérifier` : "Sources récentes"}

@@ -207,6 +207,15 @@ export function decisionBrief({
       if (!injuriesTrusted) continue;
       for (const id of a.ids ?? []) legalSteps.push(`${name(id)} : Blessés (IR) → Réserve (en santé selon ${injuriesAt ? "le rapport public" : "Fantrax"})`);
     } else if (a.code === "roster-limit") {
+      // Too many in Reserve (or Active) NOW, but tonight's lineup moves end
+      // within the limit: the lineup action is the fix, not a second order.
+      if (lineup && (a.detail === "too-many-reserve" || a.detail === "too-many-active") && a.limit !== undefined) {
+        const up = new Set(plan.capFitApplied ? (plan.capFit?.moves ?? []).filter((m) => m.to === "RESERVE").map((m) => m.id) : []);
+        const active = lineup.slots.filter((x) => !!x.id).length;
+        const promoted = lineup.moves.filter((m) => (m.from === "MINORS" || m.from === "INJURED_RESERVE") && !up.has(m.id)).length;
+        const after = a.detail === "too-many-active" ? active : L.counts.counted + promoted - active;
+        if (after <= a.limit) continue;
+      }
       legalSteps.push(`Limite dépassée${a.slot ? ` au poste ${a.slot}` : ""} : ${a.count ?? "?"}/${a.limit ?? "?"}`);
     }
   }

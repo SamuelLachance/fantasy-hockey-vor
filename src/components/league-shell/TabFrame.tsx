@@ -23,11 +23,13 @@ export function TabFrame({
   const meta = TAB_META[tab];
   return (
     <div className="pb-[max(3rem,calc(env(safe-area-inset-bottom,0px)+2rem))]">
-      <div className={`mx-auto ${widthClass} px-4 pt-5 sm:px-6 lg:px-8 ${bleed ? "pb-1" : ""}`}>
+      {/* Phones: the h1 alone (the tab bar above names the tab's content), so
+          a tab's first decision sits in the first screen. */}
+      <div className={`mx-auto ${widthClass} px-4 pt-3 sm:px-6 sm:pt-5 lg:px-8 ${bleed ? "pb-1" : ""}`}>
         <h1 className="text-xl font-bold tracking-tight text-white sm:text-2xl">{meta.heading}</h1>
-        <p className={`mt-1 text-sm text-slate-400 ${bleed ? "hidden sm:block" : ""}`}>{lead ?? meta.description}</p>
+        <p className="mt-1 hidden text-sm text-slate-400 sm:block">{lead ?? meta.description}</p>
       </div>
-      {bleed ? children : <div className={`mx-auto ${widthClass} px-4 py-5 sm:px-6 lg:px-8`}>{children}</div>}
+      {bleed ? children : <div className={`mx-auto ${widthClass} px-4 py-3 sm:px-6 sm:py-5 lg:px-8`}>{children}</div>}
     </div>
   );
 }

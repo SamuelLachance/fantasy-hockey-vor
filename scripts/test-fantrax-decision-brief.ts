@@ -139,6 +139,19 @@ assert.equal(fresh.actions.find((a) => a.id === "captain")?.title, "Capitaine ce
 assert(fresh.actions.find((a) => a.id === "roster")?.steps?.[0]?.startsWith("Repli : D → Blessés (IR)"), "a dead player's fix is named");
 assert(!fresh.actions.some((a) => a.id === "stale"), "no stale banner on a fresh snapshot");
 
+// ---- too many in Reserve now, within the limit once tonight's moves are made
+const busy = structuredClone(concrete);
+busy.alerts = [{ level: "error", code: "roster-limit", detail: "too-many-reserve", count: 4, limit: 3 }];
+busy.legality = { ...busy.legality, counts: { ...busy.legality.counts, counted: 4, active: 0, reserve: 4 } };
+busy.lineup!.slots = [
+  { slot: "C", id: "a", value: 1, game: null },
+  { slot: "D", id: "b", value: 1, game: null },
+];
+assert(!decisionBrief({ ...args, plan: busy, bundle: freshBundle }).actions.some((a) => a.id === "roster"), "a Reserve excess the lineup moves fix is not a second order");
+busy.legality = { ...busy.legality, counts: { ...busy.legality.counts, counted: 5, reserve: 5 } };
+busy.lineup!.slots = [{ slot: "C", id: "a", value: 1, game: null }];
+assert(decisionBrief({ ...args, plan: busy, bundle: freshBundle }).actions.some((a) => a.id === "roster"), "one the lineup leaves is still said");
+
 // ---- a 48-day-old snapshot: banner first, its icon-based advice set aside
 const old = decisionBrief({ ...args, plan: { ...concrete, cap: { gp: 0, gpMax: 45, gs: 0, gsMax: 7, projectedGp: 50, projectedGs: 6, gpBinds: true, gsBinds: false, known: false } }, bundle: { ...freshBundle, state: { ...freshBundle.state, fetchedAt: new Date(now - 48 * 86_400_000).toISOString() } } });
 assert.equal(old.actions[0]?.id, "stale", "an old snapshot says so first");

@@ -74,7 +74,7 @@ export function homeLeagues(): HomeLeague[] {
       const cfg = fantraxLeague(entry.slug);
       const plan = fantraxBaked(entry.slug).today;
       const dynasty = cfg.dynastyProfile === "captains" ? captainsDynasty(entry.myTeamId) : null;
-      return { entry, card: fantraxHomeCard(entry, plan, dynasty, cfg.features.minors, cfg.limits), local: null };
+      return { entry, card: fantraxHomeCard(entry, plan, dynasty, cfg.features.minors, cfg.limits, Date.now()), local: null };
     }
     const profile = readProfile<ProfileJson>(entry.profileSlug ?? entry.slug);
     return {

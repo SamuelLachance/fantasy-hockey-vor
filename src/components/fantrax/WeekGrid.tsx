@@ -7,6 +7,8 @@ import { LeagueCard, Tag, type PlayerLookup } from "./LeagueCard";
 interface WeekGridProps {
   plan: DailyPlan;
   player: PlayerLookup;
+  /** The card's anchor (the folded section around it owns « calendrier »). */
+  id?: string;
 }
 
 /**
@@ -16,7 +18,7 @@ interface WeekGridProps {
  * `relative` so the absolutely positioned `sr-only` cell labels are clipped
  * by it instead of widening the document.
  */
-export function WeekGrid({ plan, player }: WeekGridProps) {
+export function WeekGrid({ plan, player, id = "calendrier" }: WeekGridProps) {
   const week = plan.week;
   const dead = new Set(plan.legality.dead.map((d) => d.id));
   // Plain code-unit order for ties: localeCompare can differ between the
@@ -33,7 +35,7 @@ export function WeekGrid({ plan, player }: WeekGridProps) {
 
   return (
     <LeagueCard
-      id="calendrier"
+      id={id}
       icon={<CalendarDays className="h-5 w-5" />}
       title="Matchs restants"
       description={

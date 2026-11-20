@@ -1,19 +1,43 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
-import { ArrowRight, Trophy } from "lucide-react";
+import { useState } from "react";
+import { ArrowRight, CalendarDays, Trophy } from "lucide-react";
 import { useTabSearch } from "@/components/league-shell/tab-search";
 import { ordinal, pickLabel } from "@/lib/fantrax/league-copy";
 import { leagueTabPath } from "@/lib/leagues/routes";
 import { CapMeter } from "./CapMeter";
 import { FantraxPlanGate } from "./FantraxPlanGate";
+import type { DailyPlan } from "@/lib/fantrax/daily-plan";
+import type { PlayerLookup } from "./LeagueCard";
 import { useFantraxLeague } from "./fantrax-league-context";
 import { GoalieStarts } from "./GoalieStarts";
 import { LineupCard } from "./LineupCard";
 import { RosterAlerts } from "./RosterAlerts";
-import { WeekGrid } from "./WeekGrid";
 import { DecisionBrief } from "./DecisionBrief";
 import { snapshotIsStale } from "@/lib/fantrax/decision-brief";
+
+// The games-left grid (a row per player, every day left) is folded: its own
+// chunk, read when opened (the page's first screens are the day's moves).
+const WeekGrid = dynamic(() => import("./WeekGrid").then((m) => m.WeekGrid), {
+  ssr: false,
+  loading: () => <p className="px-4 pb-4 text-sm text-slate-400">Chargement du calendrier…</p>,
+});
+
+function FoldedWeek({ plan, player }: { plan: DailyPlan; player: PlayerLookup }) {
+  const [open, setOpen] = useState(false);
+  const days = plan.week?.days.length ?? 0;
+  return (
+    <details id="calendrier" onToggle={(e) => setOpen(e.currentTarget.open)} className="scroll-mt-4 rounded-2xl border border-white/10 bg-white/[0.02]">
+      <summary className="flex min-h-11 cursor-pointer items-center gap-2 px-4 py-3 text-sm font-semibold text-white hover:text-cyan-100">
+        <CalendarDays className="h-4 w-4 text-cyan-300" aria-hidden="true" />
+        {`Matchs restants de la période${days ? ` (${days} jour${days > 1 ? "s" : ""})` : ""} : les jours creux pour ajouter`}
+      </summary>
+      {open ? <WeekGrid plan={plan} player={player} id="calendrier-grille" /> : null}
+    </details>
+  );
+}
 
 /**
  * The sections a league actually has. « Plafonds » only where per-period
@@ -105,7 +129,7 @@ export function FantraxTodayTab({ slug }: { slug: string }) {
                   {config.features.gamesCaps ? <CapMeter plan={plan} /> : null}
                 </div>
               </div>
-              <WeekGrid plan={plan} player={player} />
+              <FoldedWeek plan={plan} player={player} />
             </>
           );
         }}
