@@ -4,6 +4,8 @@ import { ArrowUpRight, Crosshair } from "lucide-react";
 import { BoardLinkNotice } from "@/components/home/BoardLinkNotice";
 import { CategoryDraftLocal } from "@/components/home/CategoryDraftLocal";
 import { LeagueHomeCard } from "@/components/home/LeagueHomeCard";
+import { DataFreshness } from "@/components/site/DataFreshness";
+import { leagueDataStamps } from "@/lib/leagues/freshness-data";
 import { SnakeHomeCard } from "@/components/home/SnakeHomeCard";
 import { homeLeagues, homeProjectionLine, homeSnake } from "@/lib/leagues/home-data";
 import { SITE_BRAND } from "@/lib/site";
@@ -53,6 +55,7 @@ export default function HomePage() {
       <div className="grid gap-6 lg:grid-cols-2 xl:grid-cols-3">
         {leagues.map(({ entry, card, local }) => (
           <LeagueHomeCard key={entry.slug} card={card}>
+            <DataFreshness stamps={leagueDataStamps(entry)} platform={entry.platform} />
             {local ? <CategoryDraftLocal {...local} /> : null}
           </LeagueHomeCard>
         ))}
