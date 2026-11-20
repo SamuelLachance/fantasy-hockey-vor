@@ -235,6 +235,8 @@ export interface PlanPlayer {
 export interface DailyPlan {
   generatedAt: string;
   dataAsOf: string;
+  /** When the public injury report replaced the snapshot's injury icons (public-injuries.ts). */
+  injuriesAt?: string;
   teamId: string;
   teamName: string;
   fxpaOk: boolean;
@@ -726,7 +728,11 @@ export function buildDailyPlan(input: PlanInputs): DailyPlan {
   const baseLineup = toPlanLineup(baseRes, ctx, null);
   // Captains are ranked by the whole per-game lineup each one allows, so the
   // advice always agrees with the optimizer's Skt pick.
-  const captains = captainRanking(baseCands, 5, slotCounts, slotOrder).map((c) => ({
+  // Only the counted roster (Active + Reserve) can be named captain: a
+  // player on IR or in the Minors must be activated first, and a stale
+  // « healthy » flag put an injured MacKinnon at the top of the list.
+  const countedBase = baseCands.filter((c) => c.status === "ACTIVE" || c.status === "RESERVE");
+  const captains = captainRanking(countedBase, 5, slotCounts, slotOrder).map((c) => ({
     id: c.id,
     total: round(c.total),
     delta: round(c.delta),
@@ -739,7 +745,7 @@ export function buildDailyPlan(input: PlanInputs): DailyPlan {
     ? {
         id: sittingCaptain.id,
         gain: round(sittingCand ? captainGain(sittingCand) : 0),
-        delta: round(Math.min(0, totalWithCaptain(baseCands, sittingCaptain.id, slotCounts, slotOrder) - baseRes.total)),
+        delta: round(Math.min(0, totalWithCaptain(countedBase, sittingCaptain.id, slotCounts, slotOrder) - optimizeLineup(countedBase, slotCounts, slotOrder).total)),
       }
     : null;
 
@@ -940,7 +946,9 @@ export function buildDailyPlan(input: PlanInputs): DailyPlan {
         projectedGs: round(usedGs + sum(gsByDay), 1),
         gpBinds: binds(usedGp, gpByDay, gpMax),
         gsBinds: binds(usedGs, gsByDay, gsMax),
-        known: !!capUsed,
+        // Counters read during another scoring period say nothing about this
+        // one: « 0 used » would be a guess shown as a reading.
+        known: !!capUsed && sameSp,
       }
     : null;
 
@@ -1262,6 +1270,7 @@ export function buildDailyPlan(input: PlanInputs): DailyPlan {
     ...(config.salaryCap ? { salary: salaryPart, capFit: capFitPart } : {}),
     generatedAt: new Date(nowMs).toISOString(),
     dataAsOf: state.fetchedAt,
+    ...(state.injuriesAt ? { injuriesAt: state.injuriesAt } : {}),
     teamId,
     teamName,
     fxpaOk: state.fxpaOk,

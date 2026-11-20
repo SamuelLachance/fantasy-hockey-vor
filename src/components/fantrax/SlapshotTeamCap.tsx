@@ -25,7 +25,9 @@ export function SlapshotTeamCap() {
     const rules = config.salaryCap;
     if (!contracts || !rules || !state) return [];
     const rows = data.rows.length ? data.rows : (data.fallbackRows ?? []);
-    return stashCandidates(rows, state.rosters[teamId] ?? [], rules, contracts);
+    // Never the player a G / D seat needs (the last healthy goalie, say).
+    const seats = config.slots.counts;
+    return stashCandidates(rows, state.rosters[teamId] ?? [], rules, contracts, 6, { G: seats.G ?? 0, D: seats.D ?? 0 });
   }, [bundle, config, state, data.rows, data.fallbackRows, teamId]);
   if (!config.salaryCap) return null;
   return (

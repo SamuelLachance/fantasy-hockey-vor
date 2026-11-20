@@ -96,9 +96,14 @@ export function availableProjected(state: StateSnapshot, values: ValuesSnapshot)
   );
 }
 
-/** A draft is open while it is not done and a pick is still to be made. */
+/**
+ * A draft is open while it is not over and a pick is still to be made. fxea
+ * says "completed" when it is over (Slapshot, 2026-11: 310 of its 1216 picks
+ * never got a player, and the page said « Repêchage en cours » for weeks).
+ */
 export function draftIsOpen(state: StateSnapshot): boolean {
-  return !!state.draft && state.draft.state !== "done" && state.draft.picks.some((p) => !p.playerId);
+  const s = state.draft?.state;
+  return !!state.draft && s !== "done" && s !== "completed" && state.draft.picks.some((p) => !p.playerId);
 }
 
 /** Need bonus weights: the share of empty or dead D / G slots in the per-game lineup. */

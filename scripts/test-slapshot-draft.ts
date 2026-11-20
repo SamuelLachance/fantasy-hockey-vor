@@ -372,6 +372,18 @@ const contracts: ContractsFile = {
   const s = stashCandidates(rows, [{ id: "star", status: "ACTIVE" }, { id: "vet", status: "RESERVE" }, { id: "kid", status: "ACTIVE" }, { id: "minor", status: "MINORS" }], SLAPSHOT.salaryCap!, contracts);
   assert(s.map((c) => c.id).join() === "kid,vet,star", `cheapest points per M$ first, minors left out (${s.map((c) => c.id)})`);
   assert(s.find((c) => c.id === "vet")!.netNegative && !s.find((c) => c.id === "star")!.netNegative, "the charge beats a 5-point player, not a 150-point one");
+
+  // The only healthy counted goalie is never advised down (audit 2026-11-20:
+  // Vegas's Johansson, its one active goalie, topped « Libérer de la masse »).
+  const g1 = row("g1", ["G"], { owner: "me", team: "VGK", value: 2 });
+  const g2 = row("g2", ["G"], { owner: "me", team: "VAN", value: 1, icons: ["30"] });
+  const gc = { ...contracts, players: { ...contracts.players, g1: { c: [4, 4], s: 1, x: null, st: "UFA" }, g2: { c: [5, 5], s: 1, x: null, st: "UFA" } } } as typeof contracts;
+  const gRoster = [{ id: "g1", status: "ACTIVE" }, { id: "g2", status: "RESERVE" }, { id: "vet", status: "RESERVE" }];
+  const kept = stashCandidates([...rows, g1, g2], gRoster, SLAPSHOT.salaryCap!, gc, 6, { G: 2, D: 6 });
+  assert(!kept.some((c) => c.id === "g1"), "the last healthy counted goalie stays");
+  assert(kept.some((c) => c.id === "g2"), "an injured goalie can still go (his seat is not filled anyway)");
+  const free = stashCandidates([...rows, g1, g2], gRoster, SLAPSHOT.salaryCap!, gc);
+  assert(free.some((c) => c.id === "g1"), "without seats to keep, the old ranking is unchanged");
 }
 
 // ---- the published client copy reads as a dynasty index
