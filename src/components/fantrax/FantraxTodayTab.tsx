@@ -13,6 +13,7 @@ import { LineupCard } from "./LineupCard";
 import { RosterAlerts } from "./RosterAlerts";
 import { WeekGrid } from "./WeekGrid";
 import { DecisionBrief } from "./DecisionBrief";
+import { snapshotIsStale } from "@/lib/fantrax/decision-brief";
 
 /**
  * The sections a league actually has. « Plafonds » only where per-period
@@ -21,7 +22,7 @@ import { DecisionBrief } from "./DecisionBrief";
  */
 function sectionsOf(hasCaps: boolean) {
   return [
-    { id: "bureau-du-dg", label: "Plan du jour" },
+    { id: "bureau-du-dg", label: "Quoi faire" },
     { id: "alertes", label: "Légalité" },
     { id: "alignement", label: "Alignement" },
     { id: "gardiens", label: "Gardiens" },
@@ -47,20 +48,6 @@ export function FantraxTodayTab({ slug }: { slug: string }) {
   const tabSearch = useTabSearch();
   return (
     <div className="space-y-6">
-      <nav aria-label="Sections de la page">
-        <ul className="flex flex-wrap gap-2">
-          {sections.map((s) => (
-            <li key={s.id}>
-              <a
-                href={`#${s.id}`}
-                className="inline-flex min-h-11 items-center rounded-full border border-white/10 bg-white/5 px-3 text-sm text-slate-300 transition motion-reduce:transition-none hover:border-cyan-400/40 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
-              >
-                {s.label}
-              </a>
-            </li>
-          ))}
-        </ul>
-      </nav>
       <FantraxPlanGate>
         {(plan) => {
           const d = plan.draft;
@@ -68,6 +55,20 @@ export function FantraxTodayTab({ slug }: { slug: string }) {
           return (
             <>
               <DecisionBrief plan={plan} />
+              <nav aria-label="Sections de la page">
+                <ul className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] sm:flex-wrap sm:overflow-visible">
+                  {sections.map((s) => (
+                    <li key={s.id} className="shrink-0">
+                      <a
+                        href={`#${s.id}`}
+                        className="inline-flex min-h-11 shrink-0 items-center rounded-full border border-white/10 bg-white/5 px-3 text-sm text-slate-300 transition motion-reduce:transition-none hover:border-cyan-400/40 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                      >
+                        {s.label}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </nav>
               {d && d.state === "running" ? (
                 <p className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl border border-violet-400/40 bg-violet-500/10 px-4 py-3 text-sm text-violet-50">
                   <Trophy className="h-4 w-4 shrink-0 text-violet-300" aria-hidden="true" />
@@ -95,6 +96,7 @@ export function FantraxTodayTab({ slug }: { slug: string }) {
                 limits={limits}
                 lockNote={lockNote}
                 extraAlertText={pack?.copy.alertText}
+                iconsStale={snapshotIsStale(plan.dataAsOf, nowMs) && !plan.injuriesAt}
               />
               <div className="grid gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
                 <LineupCard plan={plan} player={player} nowMs={nowMs} />

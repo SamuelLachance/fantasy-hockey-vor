@@ -118,4 +118,61 @@ waiverPlan.waivers.claimsLeft = 0;
 assert(!decisionBrief({ ...args, plan: waiverPlan }).actions.some((a) => a.id === "waiver"), "no pickup priority after claims run out");
 assert(!decisionBrief({ ...args, config: SLAPSHOT, plan: waiverPlan }).actions.some((a) => a.id === "waiver"), "closed-fxpa league gets no unsupported ballottage tab");
 
+// ---- a fresh snapshot: the brief names each move (audit 2026-11-20)
+const freshBundle: LeagueSnapshotBundle = {
+  ...bundle,
+  state: { ...bundle.state, fetchedAt: recent, fxpaOk: true },
+  values: { ...bundle.values, projectionsAt: recent },
+  schedule: { ...bundle.schedule, updatedAt: recent },
+};
+const concrete = structuredClone(plan);
+concrete.cap = null;
+concrete.lineup!.captain = { id: "projected", value: 13.5, gain: 4.5 };
+concrete.lineup!.slots[0] = { ...concrete.lineup!.slots[0]!, slot: "Skt" };
+concrete.alerts = [{ level: "error", code: "dead-active", ids: ["fallback"], slot: "D", detail: "injured", to: "INJURED_RESERVE" }];
+const fresh = decisionBrief({ ...args, plan: concrete, bundle: freshBundle });
+assert(!fresh.staleSnapshot && fresh.injuriesTrusted);
+const lineupAction = fresh.actions.find((a) => a.id === "lineup");
+assert.deepEqual(lineupAction?.steps, ["Modèle : Réserve → C"], "the lineup action carries the move itself");
+assert(lineupAction?.title.includes("avant"), "and the lock it must beat");
+assert.equal(fresh.actions.find((a) => a.id === "captain")?.title, "Capitaine ce soir : Modèle", "one captain: tonight's Skt");
+assert(fresh.actions.find((a) => a.id === "roster")?.steps?.[0]?.startsWith("Repli : D → Blessés (IR)"), "a dead player's fix is named");
+assert(!fresh.actions.some((a) => a.id === "stale"), "no stale banner on a fresh snapshot");
+
+// ---- a 48-day-old snapshot: banner first, its icon-based advice set aside
+const old = decisionBrief({ ...args, plan: { ...concrete, cap: { gp: 0, gpMax: 45, gs: 0, gsMax: 7, projectedGp: 50, projectedGs: 6, gpBinds: true, gsBinds: false, known: false } }, bundle: { ...freshBundle, state: { ...freshBundle.state, fetchedAt: new Date(now - 48 * 86_400_000).toISOString() } } });
+assert.equal(old.actions[0]?.id, "stale", "an old snapshot says so first");
+assert(old.staleSnapshot && !old.injuriesTrusted);
+assert(!old.actions.some((a) => a.id === "data"), "one data warning, not two");
+assert(!old.actions.some((a) => a.id === "roster"), "no « move the injured player » from 48-day-old icons");
+assert(!old.actions.some((a) => a.id === "games-cap"), "no games-cap advice from unread counters");
+const reported = decisionBrief({ ...args, plan: concrete, bundle: { ...freshBundle, state: { ...freshBundle.state, fetchedAt: new Date(now - 48 * 86_400_000).toISOString(), injuriesAt: recent } } });
+assert(reported.injuriesTrusted && reported.actions.some((a) => a.id === "roster"), "a fresh public injury report restores the injury advice");
+assert.equal(reported.sources.find((s) => s.id === "injuries")?.status, "fresh", "the injury source is the report's own read");
+
+// ---- B9: a source the league never publishes is not « vérifier les données »
+const slapFresh = decisionBrief({ ...args, config: SLAPSHOT, plan: { ...concrete, locks: { minutesBefore: 5, next: "2026-10-29T22:55:00Z", last: "2026-10-29T22:55:00Z", locked: [] } }, bundle: { ...freshBundle, state: { ...freshBundle.state, fxpaOk: false, injuriesAt: recent } } });
+assert(!slapFresh.actions.some((a) => a.id === "data"), "unpublished waivers do not keep a permanent data warning");
+
+// ---- goalies: fewer healthy counted goalies than seats, and adds that fit the cap
+const gPlan = structuredClone(concrete);
+gPlan.players.g1 = { n: "Seul", t: "VGK", e: "G", st: "ACTIVE", fpg: 4, src: "proj" };
+gPlan.players.g2 = { n: "Blessé", t: "VAN", e: "G", st: "RESERVE", fpg: 4, src: "proj", icons: ["30"] };
+gPlan.players.g3 = { n: "Libre", t: "SEA", e: "G", st: "FA", fpg: 4, src: "proj" };
+gPlan.goalies = [
+  { id: "g1", pStart: 0.12, perStart: 4, value: 0.5, b2b: false, game: null },
+  { id: "g2", pStart: 0, perStart: 4, value: 0, b2b: false, game: null },
+];
+gPlan.waivers.claimsLeft = null;
+gPlan.waivers.targets = [{ id: "g3", status: "FA", delta: 6, ros: 10, days: 3, fpg: 4, drop: null }];
+const need = decisionBrief({ ...args, config: SLAPSHOT, plan: gPlan, bundle: { ...freshBundle, state: { ...freshBundle.state, fxpaOk: false, injuriesAt: recent } } });
+const gNeed = need.actions.find((a) => a.id === "goalie-need");
+assert(gNeed?.title.includes("1 gardien compté en santé pour 2"), `the goalie shortage is said (${gNeed?.title})`);
+assert(gNeed?.steps?.[0]?.includes("Libre"), "with the best free goalie");
+assert.equal(gNeed?.tab, "joueurs", "closed-fxpa league: the free agents, not a ballottage tab");
+const capped = { ...gPlan, salary: { room: [1] } as unknown as DailyPlan["salary"] };
+const pricey = decisionBrief({ ...args, config: SLAPSHOT, plan: capped, bundle: { ...freshBundle, state: { ...freshBundle.state, fxpaOk: false, injuriesAt: recent }, contracts: { players: { g3: { c: [3] } } } as unknown as LeagueSnapshotBundle["contracts"] } });
+assert(!pricey.actions.find((a) => a.id === "goalie-need")?.steps, "an add over the cap room is never proposed");
+assert(!pricey.actions.some((a) => a.id === "waiver"), "nor as the best add");
+
 console.log("OK: Fantrax decision brief (source clocks, coverage, expiry, locks and pickup tradeoffs)");

@@ -358,6 +358,12 @@ export interface DailyPlan {
     /** What made the roster illegal before (null: it was legal; the moves only score more). */
     fix: "cap" | "floor" | "spots" | null;
   } | null;
+  /**
+   * The lineup, legality and alerts are those of the roster AFTER the
+   * salary-cap fit's moves (`planWithCapFit`): one plan whose end state is
+   * legal, never a fit that sends a player down and a lineup that plays him.
+   */
+  capFitApplied?: boolean;
   players: Record<string, PlanPlayer>;
 }
 
@@ -690,6 +696,55 @@ export function planCapFit(input: PlanInputs, from: number): DailyPlan["capFit"]
   if (!config.salaryCap || !input.contracts) return null;
   const ctx = planCtx(input, config, indexSchedule(input.schedule, input.league.rosterPeriods));
   return runCapFit(ctx, input, from);
+}
+
+/** The roster after the salary-cap fit's moves; a player whose game has locked stays where he is. */
+export function rosterAfterCapFit(
+  roster: readonly RosterEntry[],
+  moves: readonly CapFitMove[],
+  locked: ReadonlySet<string> = new Set(),
+): RosterEntry[] {
+  const to = new Map(moves.filter((m) => !locked.has(m.id)).map((m) => [m.id, m.to]));
+  return roster.map((r) => (to.has(r.id) ? { ...r, status: to.get(r.id)!, slot: "" } : r));
+}
+
+/**
+ * One plan for a salary-cap league (audit 2026-11-20, Vegas at 25 counted for
+ * 23 spots: the fit sent Bear and Hinds down while the lineup played them):
+ * the fit first, then the whole plan — lineup, legality, alerts, waivers — on
+ * the roster after its moves. The fit and the salary line stay those of the
+ * roster as it is; each player keeps his current status (the moves start
+ * there), and a lineup move of a called-up player starts from the Minors.
+ */
+export function planWithCapFit(input: PlanInputs, plan: DailyPlan, fit: DailyPlan["capFit"]): DailyPlan {
+  if (!fit?.moves.length) return { ...plan, capFit: fit };
+  const roster = input.state.rosters[input.teamId] ?? [];
+  const fitted = rosterAfterCapFit(roster, fit.moves, new Set(plan.locks?.locked ?? []));
+  const after = buildDailyPlan({
+    ...input,
+    state: { ...input.state, rosters: { ...input.state.rosters, [input.teamId]: fitted } },
+    deferCapFit: true,
+  });
+  const before = new Map(roster.map((r) => [r.id, r.status]));
+  const up = new Set(fit.moves.filter((m) => m.to === "RESERVE").map((m) => m.id));
+  const fromBefore = (l: PlanLineup): PlanLineup => ({
+    ...l,
+    moves: l.moves.map((m) => (up.has(m.id) && m.from === "RESERVE" ? { ...m, from: before.get(m.id) ?? m.from } : m)),
+  });
+  const players = { ...plan.players, ...after.players };
+  for (const m of fit.moves) {
+    const st = before.get(m.id);
+    if (players[m.id] && st) players[m.id] = { ...players[m.id]!, st };
+  }
+  return {
+    ...after,
+    lineup: after.lineup ? fromBefore(after.lineup) : null,
+    baseLineup: fromBefore(after.baseLineup),
+    salary: plan.salary,
+    capFit: fit,
+    capFitApplied: true,
+    players,
+  };
 }
 
 export function buildDailyPlan(input: PlanInputs): DailyPlan {
@@ -1266,7 +1321,7 @@ export function buildDailyPlan(input: PlanInputs): DailyPlan {
   }
 
   const teamName = league.teams.find((t) => t.id === teamId)?.name ?? teamId;
-  return {
+  const plan: DailyPlan = {
     ...(config.salaryCap ? { salary: salaryPart, capFit: capFitPart } : {}),
     generatedAt: new Date(nowMs).toISOString(),
     dataAsOf: state.fetchedAt,
@@ -1316,4 +1371,5 @@ export function buildDailyPlan(input: PlanInputs): DailyPlan {
     draft,
     players,
   };
+  return capFitPart?.moves.length ? planWithCapFit(input, plan, capFitPart) : plan;
 }

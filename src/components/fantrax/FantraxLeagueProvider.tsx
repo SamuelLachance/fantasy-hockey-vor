@@ -6,7 +6,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type React
 import { TabSearchContext } from "@/components/league-shell/tab-search";
 // The store only (not the chips): the tabs' chunks carry the chips and Snake's copy.
 import { SnakeVerdictsProvider } from "@/components/snake/SnakeVerdictsContext";
-import { bestFpg, buildDailyPlan, indexSchedule, lineupTarget, seasonFp, type DailyPlan } from "@/lib/fantrax/daily-plan";
+import { bestFpg, buildDailyPlan, indexSchedule, lineupTarget, planWithCapFit, seasonFp, type DailyPlan } from "@/lib/fantrax/daily-plan";
 import { needsLeagueModel, needsLeaguePack, type LeagueModel, type LeaguePack } from "@/lib/fantrax/league-pack";
 import { targetRosterPeriod } from "@/lib/fantrax/dates";
 import {
@@ -286,17 +286,16 @@ export function FantraxLeagueProvider({
           ? initialPlan
           : null
         : deferFit
-          ? {
-              ...computed,
-              capFit:
-                fit?.key === fitKey && fit.b === bundle
-                  ? fit.v
-                  : teamId === initialPlan.teamId && initialPlan.target?.rosterPeriod === fitFrom
-                    ? initialPlan.capFit
-                    : undefined,
-            }
+          ? fit?.key === fitKey && fit.b === bundle && bundle && state && planNowMs !== null
+            ? // One legal plan: the lineup and legality on the roster after the fit's moves.
+              planWithCapFit({ ...bundle, state, teamId, nowMs: planNowMs, config, vor, contracts: bundle.contracts, kit }, computed, fit.v)
+            : {
+                ...computed,
+                capFit:
+                  teamId === initialPlan.teamId && initialPlan.target?.rosterPeriod === fitFrom ? initialPlan.capFit : undefined,
+              }
           : computed,
-    [computed, teamId, initialPlan, deferFit, fit, fitKey, bundle, fitFrom],
+    [computed, teamId, initialPlan, deferFit, fit, fitKey, bundle, fitFrom, state, planNowMs, config, vor, kit],
   );
   // A game-lock league re-plans at each of its players' locks (locked players
   // then stay put); a period-lock league when the whole lineup locks.

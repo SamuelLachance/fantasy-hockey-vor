@@ -4,6 +4,7 @@ import type { DailyPlan, PlanAlert } from "@/lib/fantrax/daily-plan";
 import {
   alertText,
   deadReasonLabel,
+  fmtDay,
   fmtNum,
   legalitySummary,
   plural,
@@ -28,7 +29,15 @@ interface RosterAlertsProps {
   lockNote?: string | null;
   /** The league pack's own alerts (salary-over, fxpa-closed), asked after the common ones. */
   extraAlertText?: LeagueCopy["alertText"];
+  /**
+   * The injury statuses are an old snapshot's (no public report over them):
+   * the alerts they drive (healthy on IR, injured in the lineup) are notes
+   * to confirm, never orders.
+   */
+  iconsStale?: boolean;
 }
+
+const ICON_BASED = (a: PlanAlert) => a.code === "healthy-ir" || (a.code === "dead-active" && (a.detail === "injured" || a.detail === "suspended"));
 
 /**
  * Legality first: an illegal roster scores nothing for the lineup period.
@@ -37,7 +46,7 @@ interface RosterAlertsProps {
  * other alert. The dead-player advice in the alerts comes from the same
  * after-moves count, so following all of it leaves a legal roster.
  */
-export function RosterAlerts({ plan, player, minors, limits, lockNote, extraAlertText }: RosterAlertsProps) {
+export function RosterAlerts({ plan, player, minors, limits, lockNote, extraAlertText, iconsStale = false }: RosterAlertsProps) {
   const L = plan.legality;
   const name = (id: string | null | undefined) => (id ? (player(id)?.n ?? "Nouveau joueur") : "—");
   const others = L.movableFromMinors.filter((id) => !L.fixes.includes(id) && !L.reserveFills.includes(id));
@@ -53,7 +62,9 @@ export function RosterAlerts({ plan, player, minors, limits, lockNote, extraAler
             level: "info",
             text: `Un joueur ajouté depuis la dernière synchronisation occupe un poste ${a.slot ?? ""} : ses données arriveront à la prochaine synchro.`,
           }
-        : { ...a, text: alertText(a, name) ?? extraAlertText?.(a, name) ?? "" };
+        : iconsStale && ICON_BASED(a)
+          ? { ...a, level: "info", text: `À confirmer (statuts Fantrax du ${fmtDay(plan.dataAsOf)}) : ${alertText(a, name) ?? ""}` }
+          : { ...a, text: alertText(a, name) ?? extraAlertText?.(a, name) ?? "" };
     })
     .filter((a) => a.text);
   const clean = !L.illegal && alerts.length === 0;
