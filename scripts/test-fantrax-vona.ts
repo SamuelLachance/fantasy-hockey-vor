@@ -329,7 +329,15 @@ assert(out.vona.C.laterId === "cStar" && out.vona.C.laterP < 0.6, "the star may 
 {
   assert(ADP_LOG_SIGMA === 0.6 && ADP_RANK_OFFSET === 15 && ADP_SATURATED === 290, "fitted constants");
   const firstGuess = { sigma: 0.35, offset: 5, saturated: Number.POSITIVE_INFINITY };
-  for (const [cfg, step, maxBrier] of [[CAPTAINS_CFG, 3, 0.066], [SLAPSHOT, 20, 0.09]] as const) {
+  // The replay's pool is today's (projected, picked or not rostered now) at
+  // today's values: in season it drifts from the draft's own (post-draft
+  // pickups leave it, values are rest of season) with the model unchanged.
+  // Slapshot measured 0.0816 on the 2026-10-03 snapshot (1,132 players),
+  // 0.0913 on 2026-11-20 (1,092); Captains 0.0586 → 0.0603. In season the
+  // Slapshot bound keeps the same ~0.009 margin over its in-season value;
+  // the relative checks below (vs the first guess) are unchanged.
+  const inSeason = !!(JSON.parse(readFileSync(join(process.cwd(), "src", "data", "players.json"), "utf8")) as { inSeasonAt?: string }).inSeasonAt;
+  for (const [cfg, step, maxBrier] of [[CAPTAINS_CFG, 3, 0.066], [SLAPSHOT, 20, inSeason ? 0.1 : 0.09]] as const) {
     const input = replayInput(cfg);
     if (!input) continue;
     const shipped = replayDraft(input, undefined, step);

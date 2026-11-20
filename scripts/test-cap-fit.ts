@@ -130,7 +130,14 @@ const W2: SlotCounts = { C: 0, W: 2, F: 0, D: 0, Skt: 0, G: 0 };
     const handMinors = minorsNow.filter((p) => !hand.has(p.id)).length + players.filter((p) => p.status !== "MINORS" && !hand.has(p.id)).length;
     const handLegal = handUsed <= rules.cap + 1e-9 && handUsed >= rules.floor - 1e-9 && hand.size <= rules.spots && handMinors <= rules.maxMinors;
     const handValue = countedValue(hand, days, weights, slots, order);
-    assert(res.after >= res.before - 1e-6 || res.usedBefore > rules.cap || res.usedBefore < rules.floor, `${team.name}: the fit never loses points on a legal roster (${res.after} < ${res.before})`);
+    // Legal = within the cap, the floor, the 23 counted spots AND the Minors
+    // limit. In season rosters go over the spots (2026-11-20: Vegas 25,
+    // Columbus 25, Boston 28, St Louis 33 in Active + Reserve): getting back
+    // to 23 costs the points of the players sent down, rightly.
+    const countedBefore = players.filter((p) => p.status === "ACTIVE" || p.status === "RESERVE").length;
+    const legalBefore =
+      res.usedBefore <= rules.cap + 1e-9 && res.usedBefore >= rules.floor - 1e-9 && countedBefore <= rules.spots && minorsNow.length <= rules.maxMinors;
+    assert(res.after >= res.before - 1e-6 || !legalBefore, `${team.name}: the fit never loses points on a legal roster (${res.after} < ${res.before})`);
     assert(!handLegal || res.legal, `${team.name}: legal whenever the rule by hand is`);
     assert(!handLegal || !res.legal || res.after >= handValue - 1e-6, `${team.name}: at least the rule by hand (${res.after.toFixed(1)} < ${handValue.toFixed(1)})`);
     for (const m of res.moves) {

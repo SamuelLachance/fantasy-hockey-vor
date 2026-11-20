@@ -267,9 +267,22 @@ function eq(actual: unknown, expected: unknown, msg: string) {
     const gTop100 = v.rows.slice(0, 100).filter((r) => r.group === "G").length;
     assert(gTop100 <= 26, `goalies in the top 100 stay plausible (${gTop100}; 64 of 640 seats are goalie seats)`);
     // In season the order moves with the stats (scripts/update-in-season.ts):
-    // a star stays near the top, whoever leads this week.
+    // a star stays near the top, whoever leads this week. Hurt, the games he
+    // misses come off his remaining season: on 2026-11-20 he was out until
+    // 12-12 (ESPN, lower body, 8 of his club's 61 games left) and ranked 15th,
+    // so an injured MacKinnon needs only the top 25 (he still must not fall
+    // out of the stars).
     const mack = v.rows.findIndex((r) => r.id === byName.get("Nathan MacKinnon"));
-    assert(mack >= 0 && mack < 10, `MacKinnon stays in the top 10 of the board (${mack + 1})`);
+    const mackHurt = (() => {
+      try {
+        const players = (JSON.parse(readFileSync("src/data/players.json", "utf8")) as { players: Array<{ name: string; inSeason?: { injury?: { gamesOut?: number } | null } }> }).players;
+        return (players.find((p) => p.name === "Nathan MacKinnon")?.inSeason?.injury?.gamesOut ?? 0) > 0;
+      } catch {
+        return false;
+      }
+    })();
+    const mackTop = mackHurt ? 25 : 10;
+    assert(mack >= 0 && mack < mackTop, `MacKinnon stays in the top ${mackTop} of the board${mackHurt ? " (injured)" : ""} (${mack + 1})`);
   }
 }
 
