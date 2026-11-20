@@ -98,6 +98,13 @@ export interface WaiverOptions {
   drops: DropOption[];
   /** Smallest gain this period worth showing (league points). */
   minDelta: number;
+  /**
+   * Smallest rest-of-season gain that makes a target worth showing although
+   * this period's gain is under `minDelta` (and not negative): a one- or
+   * two-day period holds one game, under the bar for any add. Absent: the
+   * period's gain alone decides.
+   */
+  minRos?: number;
   limit?: number;
   /** Sampled lineup days after the period (with `weight`): the ros. */
   rosDays?: WaiverDay[];
@@ -377,9 +384,13 @@ export function waiverTargets(
     let best: WaiverTarget | null = null;
     for (const drop of options) {
       const delta = total(days, (d) => withPlayer(d, drop?.id), opts.cap) - base;
-      // The season-long half is only worth solving for a gain worth showing.
-      if (delta < opts.minDelta) continue;
+      // The season-long half is only worth solving for a gain worth showing:
+      // over the bar this period, or not negative when a season-long gain
+      // can carry it (minRos).
+      const rosCanCarry = opts.minRos != null && rosDays.length > 0 && delta >= 0;
+      if (delta < opts.minDelta && !rosCanCarry) continue;
       const ros = rosDays.length ? rosFor(p.id, drop?.id) : 0;
+      if (delta < opts.minDelta && ros < opts.minRos!) continue;
       if (!best || delta + ros > best.delta + best.ros + 1e-9) {
         best = { id: p.id, status: p.status, delta, days: playDays, fpg: p.fpg, drop, ros };
       }
