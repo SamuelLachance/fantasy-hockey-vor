@@ -14,6 +14,7 @@ import {
   inactiveFileIssues,
   loadInactivePlayersFile,
 } from "../src/lib/inactive-players";
+import { COVERAGE_FLOOR, inSeasonCoverage, type CoveragePlayer } from "../src/lib/inseason/coverage";
 import { PROJECTION_SEASON } from "../src/lib/nhl-api";
 import { DEFAULT_PROJECTION_ENGINE } from "../src/lib/projection-engine-label";
 import type { PlayerDetailRecord } from "../src/lib/publish-players";
@@ -417,6 +418,31 @@ if (mlSkaters > 100 && mlWithUnc < mlSkaters * 0.4) {
       }
     } catch {
       // Invalid details JSON is reported below.
+    }
+  }
+}
+
+// In season: this season's stats of (nearly) every regular were read. A
+// stats REST read capped at 100 rows (2026-11-19) gave ~680 skaters zero
+// games played and passed every check above (src/lib/inseason/coverage.ts).
+{
+  const preseasonPath = join(process.cwd(), "src", "data", "players-preseason.json");
+  if ((data as { inSeasonAt?: string }).inSeasonAt && existsSync(preseasonPath)) {
+    try {
+      const pre = (JSON.parse(readFileSync(preseasonPath, "utf8")) as ProjectionsDataset).players;
+      const cov = inSeasonCoverage(
+        players as unknown as CoveragePlayer[],
+        new Map(pre.map((p) => [p.id, p.gamesPlayed ?? 0])),
+      );
+      if (cov.ok === false) {
+        errors.push(
+          `only ${cov.covered}/${cov.regulars} NHL regulars (${(cov.share * 100).toFixed(1)}%) have games this season or an injury (floor ${COVERAGE_FLOOR * 100}%) — the in-season stats read is incomplete`,
+        );
+      } else if (cov.ok === true) {
+        console.log(`in-season coverage: ${cov.covered}/${cov.regulars} regulars (${(cov.share * 100).toFixed(1)}%)`);
+      }
+    } catch (e) {
+      errors.push(`players-preseason.json unreadable for the in-season coverage guard: ${e}`);
     }
   }
 }
