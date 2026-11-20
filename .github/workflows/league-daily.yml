@@ -95,9 +95,20 @@ jobs:
         id: captains
         run: |
           # 10 min budget (a sync takes ~1 min): a hung read counts as a failure.
+          # Two gates: the snapshot (rosters, injuries, counters, claims), then
+          # its dynasty values. A dynasty build that fails its own gates costs
+          # only dynasty.json (the committed one is served), never the day's
+          # snapshot: one K bound kept the 3 October rosters live for seven
+          # weeks (audit 2026-11-20).
           if timeout 600 npm run league:sync -- --league captains-dynasty \
-            && npm run check:league:captains; then
-            echo "Captains Dynasty snapshot refreshed"
+            && npm run check:league:captains -- --scope snapshot; then
+            if npm run check:league:captains -- --scope dynasty; then
+              echo "Captains Dynasty snapshot refreshed"
+            else
+              git checkout -- public/fantrax/dynasty.json || true
+              echo "fallback=captains-dynasty " >> "$GITHUB_OUTPUT"
+              echo "::warning::captains-dynasty dynasty values failed their gates, fresh snapshot kept with the committed dynasty.json"
+            fi
           else
             git checkout -- src/data/fantrax public/fantrax || true
             echo "fallback=captains-snapshot " >> "$GITHUB_OUTPUT"

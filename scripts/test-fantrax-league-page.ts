@@ -332,6 +332,10 @@ assert(!/owner/i.test(todayText), "today.json carries no owner field");
 // ---- page contracts (source-level, like check-ui-contracts): the pages are
 // public, so noindex + their own canonical must never silently disappear.
 const contracts: Record<string, string[]> = {
+  // A dynasty build that fails its gates costs only dynasty.json, never the
+  // day's Captains snapshot (audit 2026-11-20: 3 October served for weeks).
+  ".github/workflows/league-daily.yml": ["check:league:captains -- --scope snapshot", "check:league:captains -- --scope dynasty", "git checkout -- public/fantrax/dynasty.json", "fallback=captains-dynasty"],
+  ".github/workflows/deploy-pages.yml": ["check:league:captains -- --scope snapshot", "check:league:captains -- --scope dynasty", "git checkout -- public/fantrax/dynasty.json", "fallback=captains-dynasty"],
   // The old address: a static stub that forwards query and hash (?team=…).
   "src/app/league/page.tsx": ["<LegacyRedirect", "index: false", "canonical: target"],
   "src/app/ligues/[ligue]/[onglet]/page.tsx": ["generateStaticParams", "dynamicParams = false", "canonical: path"],
