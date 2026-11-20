@@ -27,6 +27,7 @@ import {
 } from "./config";
 import { carryLiveDraft, liveOverlay, type LiveOverlay } from "./live";
 import type { ContractsFile } from "./salary-cap";
+import { withPublicInjuries, type PublicInjuries } from "./public-injuries";
 import { fetchSnapshotFile } from "./snapshot-fetch";
 import type {
   DynastySnapshot,
@@ -65,12 +66,18 @@ async function loadBundleOnce(cfg: FantraxLeagueConfig): Promise<LeagueSnapshotB
   const loadLeagueJson = LEAGUE_JSON[cfg.slug];
   if (!loadLeagueJson) throw new Error(`no league.json chunk for ${cfg.slug}`);
   const file = (name: string) => fantraxPublicFile(cfg, name);
-  const [leagueModule, values, state, schedule] = await Promise.all([
+  const [leagueModule, values, rawState, schedule, injuries] = await Promise.all([
     loadLeagueJson(),
     fetchSnapshotFile<ValuesSnapshot>(file("values.json")),
     fetchSnapshotFile<StateSnapshot>(file("state.json")),
     fetchSnapshotFile<ScheduleSnapshot>(file(fantraxScheduleFile(cfg))),
+    // The public injury report (shared by the Fantrax leagues): optional, a
+    // failed read keeps the league's own icons.
+    fetchSnapshotFile<PublicInjuries>("injuries.json").catch(() => null),
   ]);
+  // Over a snapshot whose icons are older (or never published): every tab
+  // reads the same statuses (public-injuries.ts).
+  const state = rawState?.rosters ? withPublicInjuries(rawState, injuries?.players ? injuries : null) : rawState;
   const league = (leagueModule.default ?? leagueModule) as unknown as LeagueSnapshot;
   if (!values?.players || !state?.rosters || !Array.isArray(schedule?.games)) {
     throw new Error("Fantrax snapshot is malformed");
