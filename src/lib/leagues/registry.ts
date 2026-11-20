@@ -119,7 +119,8 @@ export const LEAGUES: readonly LeagueEntry[] = [
     season: "2026-27",
     teams: captains.teams,
     myTeamId: captains.defaultTeamId,
-    tabs: ["aujourdhui", "repechage", "joueurs", "ballottage", "mon-equipe", "actifs", "echanges"],
+    // In season: the day first, then the moves (waivers, my team, trades); the draft last.
+    tabs: ["aujourdhui", "ballottage", "mon-equipe", "echanges", "actifs", "joueurs", "repechage"],
     defaultTab: "aujourdhui",
     legacyPaths: [{ path: "/league", tab: "aujourdhui" }],
     // leagueId confirmed by src/data/fantrax/league.json.

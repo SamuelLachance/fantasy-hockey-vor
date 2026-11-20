@@ -436,7 +436,10 @@ const BUDGETS: Budget[] = [
     // on each audit-fix branch alone, 76.2 merged (the same ~2.5 KB as
     // Captains above); 77 keeps ~0.8 KB. Management workstream: 76.4 →
     // 77.5 (the same three as Captains above); 78 keeps ~0.5 KB.
-    js: 78,
+    // 2026-11-20 management boost: +0.2 KB on every Fantrax tab (the public
+    // injury report's read, the one-legal-plan path; its code is a lazy chunk
+    // and the kit's), Repêchage 77.9 → 78.1; 78.5 keeps ~0.4 KB.
+    js: 78.5,
     htmlRaw: 200,
     htmlGz: 35,
   },

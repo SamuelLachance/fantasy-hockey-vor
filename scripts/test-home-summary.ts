@@ -243,5 +243,21 @@ eq(
   assert(card.syncedText?.startsWith("À la synchro du") ?? false, "committed plan: dated");
 }
 
+// ---- « Quoi faire aujourd'hui » : the day's plan in one dated line
+{
+  const plan: HomePlan = {
+    ...base,
+    players: { ...base.players, k: { n: "Patrick Kane", t: "DET", e: "W", st: "FA", fpg: 2, src: "proj" } },
+    lineup: { slots: [], total: 40, captain: { id: "p1", value: 3, gain: 1 }, moves: [{ id: "p1", from: "RESERVE", to: "D" }, { id: "p1", from: "D", to: "Skt" }] },
+    waivers: { weekStart: "2026-09-28", claimsUsed: 0, claimsLeft: 5, targets: [{ id: "k", status: "FA", delta: 6.24, ros: 1, days: 3, fpg: 2, drop: null }], minDelta: 3, capLimited: false },
+  };
+  const card = fantraxHomeCard(captains, plan, null, true, undefined, Date.parse("2026-09-26T12:00:00Z"));
+  eq(card.todo, { text: `Pour mar. 29${NB}sept. : 2 mouvements d’alignement · capitaine Chase Reid · meilleur ajout Patrick Kane (+6,2).`, tab: "aujourdhui", hash: "bureau-du-dg" }, "the day's plan");
+  const old = fantraxHomeCard(captains, plan, null, true, undefined, Date.parse("2026-11-20T12:00:00Z"));
+  eq(old.todo?.text, `Fantrax lu le ven. 25${NB}sept. : vérifiez le plan avant d’agir.`, "a 56-day-old plan is not summarized as today's");
+  eq(fantraxHomeCard(captains, base).todo, null, "no lineup in the plan, no line");
+  eq(categoryHomeCard(ltl, { draft: { startsAt: "2026-09-27T23:00:00Z", rounds: 16, pickSeconds: 90 } }).todo, null, "a categories league has none");
+}
+
 if (failed) process.exit(1);
 console.log("OK: home summary (Mes ligues cards)");

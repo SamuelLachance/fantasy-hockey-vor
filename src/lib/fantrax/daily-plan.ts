@@ -160,6 +160,8 @@ export interface PlanKit {
   capFit?: typeof capFitAdvice;
   /** `planCapFit`, for the browser's deferred fit: in the kit's chunk, not the shared planner's caller. */
   planCapFit?: (input: PlanInputs, from: number) => DailyPlan["capFit"];
+  /** `planWithCapFit`: the plan re-run on the roster after the fit's moves (required with `capFit`). */
+  withCapFit?: (input: PlanInputs, plan: DailyPlan, fit: DailyPlan["capFit"]) => DailyPlan;
 }
 
 /** The league has a rule only `plan-kit.ts` knows: a salary cap, or a lock on each player's own game. */
@@ -236,6 +238,8 @@ export interface PlanPlayer {
 export interface DailyPlan {
   generatedAt: string;
   dataAsOf: string;
+  /** When the public injury report replaced the snapshot's injury icons (public-injuries.ts). */
+  injuriesAt?: string;
   teamId: string;
   teamName: string;
   fxpaOk: boolean;
@@ -357,6 +361,12 @@ export interface DailyPlan {
     /** What made the roster illegal before (null: it was legal; the moves only score more). */
     fix: "cap" | "floor" | "spots" | null;
   } | null;
+  /**
+   * The lineup, legality and alerts are those of the roster AFTER the
+   * salary-cap fit's moves (`planWithCapFit`): one plan whose end state is
+   * legal, never a fit that sends a player down and a lineup that plays him.
+   */
+  capFitApplied?: boolean;
   players: Record<string, PlanPlayer>;
 }
 
@@ -727,7 +737,11 @@ export function buildDailyPlan(input: PlanInputs): DailyPlan {
   const baseLineup = toPlanLineup(baseRes, ctx, null);
   // Captains are ranked by the whole per-game lineup each one allows, so the
   // advice always agrees with the optimizer's Skt pick.
-  const captains = captainRanking(baseCands, 5, slotCounts, slotOrder).map((c) => ({
+  // Only the counted roster (Active + Reserve) can be named captain: a
+  // player on IR or in the Minors must be activated first, and a stale
+  // « healthy » flag put an injured MacKinnon at the top of the list.
+  const countedBase = baseCands.filter((c) => c.status === "ACTIVE" || c.status === "RESERVE");
+  const captains = captainRanking(countedBase, 5, slotCounts, slotOrder).map((c) => ({
     id: c.id,
     total: round(c.total),
     delta: round(c.delta),
@@ -740,7 +754,7 @@ export function buildDailyPlan(input: PlanInputs): DailyPlan {
     ? {
         id: sittingCaptain.id,
         gain: round(sittingCand ? captainGain(sittingCand) : 0),
-        delta: round(Math.min(0, totalWithCaptain(baseCands, sittingCaptain.id, slotCounts, slotOrder) - baseRes.total)),
+        delta: round(Math.min(0, totalWithCaptain(countedBase, sittingCaptain.id, slotCounts, slotOrder) - optimizeLineup(countedBase, slotCounts, slotOrder).total)),
       }
     : null;
 
@@ -941,7 +955,9 @@ export function buildDailyPlan(input: PlanInputs): DailyPlan {
         projectedGs: round(usedGs + sum(gsByDay), 1),
         gpBinds: binds(usedGp, gpByDay, gpMax),
         gsBinds: binds(usedGs, gsByDay, gsMax),
-        known: !!capUsed,
+        // Counters read during another scoring period say nothing about this
+        // one: « 0 used » would be a guess shown as a reading.
+        known: !!capUsed && sameSp,
       }
     : null;
 
@@ -1260,10 +1276,11 @@ export function buildDailyPlan(input: PlanInputs): DailyPlan {
   }
 
   const teamName = league.teams.find((t) => t.id === teamId)?.name ?? teamId;
-  return {
+  const plan: DailyPlan = {
     ...(config.salaryCap ? { salary: salaryPart, capFit: capFitPart } : {}),
     generatedAt: new Date(nowMs).toISOString(),
     dataAsOf: state.fetchedAt,
+    ...(state.injuriesAt ? { injuriesAt: state.injuriesAt } : {}),
     teamId,
     teamName,
     fxpaOk: state.fxpaOk,
@@ -1309,4 +1326,7 @@ export function buildDailyPlan(input: PlanInputs): DailyPlan {
     draft,
     players,
   };
+  // One legal plan (plan-kit.ts `withCapFit`): re-planned on the roster after the fit's moves.
+  const withFit = capFitPart?.moves.length ? requireKit(input.kit, config).withCapFit : undefined;
+  return withFit ? withFit(input, plan, capFitPart) : plan;
 }

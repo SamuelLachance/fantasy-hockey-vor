@@ -4,6 +4,7 @@ import { ArrowDownToLine, Coins } from "lucide-react";
 import { useMemo } from "react";
 import { capSeasonLabel, fmtMoney, salaryLine } from "@/lib/fantrax/salary-copy";
 import { stashCandidates } from "@/lib/fantrax/slapshot-draft";
+import { seatKeepers } from "@/lib/fantrax/stash-keep";
 import { useFantraxLeague } from "./fantrax-league-context";
 import { useFantraxTableData } from "./fantrax-table";
 import { LeagueCard, Tag } from "./LeagueCard";
@@ -25,7 +26,11 @@ export function SlapshotTeamCap() {
     const rules = config.salaryCap;
     if (!contracts || !rules || !state) return [];
     const rows = data.rows.length ? data.rows : (data.fallbackRows ?? []);
-    return stashCandidates(rows, state.rosters[teamId] ?? [], rules, contracts);
+    // Never the player a G / D seat needs (the last healthy goalie, say).
+    const roster = state.rosters[teamId] ?? [];
+    const seats = config.slots.counts;
+    const keep = seatKeepers(rows, roster.filter((e) => rules.countedStatuses.includes(e.status)), { G: seats.G ?? 0, D: seats.D ?? 0 });
+    return stashCandidates(rows, roster, rules, contracts, 6, keep);
   }, [bundle, config, state, data.rows, data.fallbackRows, teamId]);
   if (!config.salaryCap) return null;
   return (

@@ -121,8 +121,13 @@ for (const team of league.teams) {
     if (!s.id || s.value <= 0) continue;
     assert(!isRuledOut({ team: values.players[s.id]!.t, icons: state.icons[s.id] }), `${tag}: ruled-out ${s.id} scores nothing`);
   }
-  // Captain advice agrees with the optimizer (ties aside).
-  if (p.captains.length && p.baseLineup.captain) {
+  // Captains come from the counted roster only (an IR / Minors player must be
+  // activated before he can be named), and agree with the optimizer whenever
+  // its per-game lineup uses the counted roster alone (ties aside).
+  const statusOf = new Map((state.rosters[team.id] ?? []).map((r) => [r.id, r.status]));
+  assert(p.captains.every((c) => ["ACTIVE", "RESERVE"].includes(statusOf.get(c.id) ?? "")), `${tag}: no IR / Minors captain`);
+  const baseCounted = p.baseLineup.slots.every((s) => !s.id || ["ACTIVE", "RESERVE"].includes(statusOf.get(s.id) ?? ""));
+  if (p.captains.length && p.baseLineup.captain && baseCounted) {
     assert(p.captains[0]!.delta === 0 && near(p.captains[0]!.total, p.baseLineup.total, 0.011), `${tag}: best captain = optimal total`);
     assert(p.captains.some((c) => c.id === p.baseLineup.captain!.id && c.delta === 0), `${tag}: optimizer's captain ranks first`);
   }
@@ -231,6 +236,23 @@ assert(
 );
 assert(degraded.waivers.claimsLeft === null, "claims unknown");
 assert(degraded.cap?.known === false, "cap usage unknown");
+
+// ---- counters read in another scoring period are not a reading of this one
+// (audit 2026-11-20: a 3 Oct. snapshot showed « 0 / 45 » in period 7).
+const later = buildDailyPlan({ ...input, nowMs: Date.parse(state.fetchedAt) + 21 * 86_400_000 });
+if (later.cap && later.scoringPeriod && later.scoringPeriod.number !== state.scoringPeriod) {
+  assert(later.cap.known === false, "caps from another scoring period are unknown, not 0 used");
+}
+assert(plan.cap?.known === !!state.caps[FANTRAX_DEFAULT_TEAM_ID], "same-period counters stay known");
+
+// ---- a draft fxea calls "completed" is over, even with picks never made.
+{
+  const picks = [{ pick: 1, round: 1, teamId: FANTRAX_DEFAULT_TEAM_ID, playerId: Object.keys(values.players)[0] }, { pick: 2, round: 1, teamId: FANTRAX_DEFAULT_TEAM_ID }];
+  const done = buildDailyPlan({ ...input, state: { ...state, draft: { state: "completed", picks } } });
+  assert(done.draft === null, "a completed draft never reads as running");
+  const running = buildDailyPlan({ ...input, state: { ...state, draft: { state: "running", picks } } });
+  assert(running.draft?.state === "running", "an open draft still does");
+}
 
 // ---- game lock (Slapshot: each player locks 5 min before his own game)
 {

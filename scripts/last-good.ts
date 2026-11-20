@@ -9,7 +9,7 @@
  *   tsx scripts/last-good.ts save <set>     after the set's refresh and check passed
  *   tsx scripts/last-good.ts restore <set>  exit 2 when nothing was saved
  *
- * Sets: inseason, captains, slapshot, rosters. `restore` overlays the saved
+ * Sets: inseason, captains, captains-dynasty, slapshot, rosters. `restore` overlays the saved
  * files on the working tree (the workflow restores the committed files
  * first, so a file the saved set lacks keeps its committed version), then
  * the workflow re-runs the set's check: a saved set the current code no
@@ -26,6 +26,9 @@ export const SETS: Record<string, { paths: string[]; exclude?: string[] }> = {
   inseason: { paths: ["src/data/players.json", "public/player-details.json"] },
   // Captains owns src/data/fantrax and public/fantrax except Slapshot's folders.
   captains: { paths: ["src/data/fantrax", "public/fantrax"], exclude: ["src/data/fantrax/slapshot", "public/fantrax/slapshot"] },
+  // Captains dynasty values alone: a fresh snapshot whose dynasty build fails
+  // its gates keeps the day's rosters and falls back on this file only.
+  "captains-dynasty": { paths: ["public/fantrax/dynasty.json"] },
   slapshot: { paths: ["src/data/fantrax/slapshot", "public/fantrax/slapshot", "src/data/dynasty/slapshot/pool.json", "public/slapshot-draft.html"] },
   rosters: { paths: ["src/data/nhl-rosters.json"] },
 };

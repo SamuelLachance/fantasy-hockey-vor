@@ -10,6 +10,7 @@ import { CAP_LEAGUE_COPY } from "@/lib/fantrax/cap-league-copy";
 import type { RosterLimits } from "@/lib/fantrax/config";
 import {
   alertText,
+  fmtCalendarDay,
   fmtDateTime,
   fmtDay,
   fmtTime,
@@ -65,6 +66,11 @@ export interface HomeCardData {
   dates: HomeDate[];
   /** The dynasty line (Fantrax dynasty league), null elsewhere. */
   note: HomeNote | null;
+  /**
+   * « Quoi faire aujourd'hui » : the day's plan in one dated line (moves,
+   * captain, best add) and its link; null for a league without a daily plan.
+   */
+  todo: HomeNote | null;
   tabs: Array<{ tab: LeagueTab; label: string }>;
   defaultTab: LeagueTab;
   /**
@@ -78,7 +84,7 @@ export interface HomeCardData {
   accent: LeagueEntry["accent"];
 }
 
-function baseCard(entry: LeagueEntry): Omit<HomeCardData, "myTeam" | "syncedAt" | "syncedText" | "alerts" | "dates" | "search" | "note"> {
+function baseCard(entry: LeagueEntry): Omit<HomeCardData, "myTeam" | "syncedAt" | "syncedText" | "alerts" | "dates" | "search" | "note" | "todo"> {
   return {
     slug: entry.slug,
     title: entry.name,
@@ -97,7 +103,32 @@ function lockText(iso: string): string {
   return `${fmtDay(iso)}, ${fmtTime(iso)} (${fmtZone(iso)})`;
 }
 
-type FantraxHomePlan = Pick<DailyPlan, "teamName" | "dataAsOf" | "legality" | "alerts" | "draft" | "target" | "locks" | "players" | "salary">;
+type FantraxHomePlan = Pick<DailyPlan, "teamName" | "dataAsOf" | "legality" | "alerts" | "draft" | "target" | "locks" | "players" | "salary"> &
+  Partial<Pick<DailyPlan, "lineup" | "capFit" | "waivers">>;
+
+/**
+ * The day's plan in one line, as baked at the sync (« Pour sam. 21 nov. :
+ * 8 mouvements · capitaine Matthew Tkachuk · meilleur ajout Patrick Kane
+ * (+6,2) »): the same plan the Aujourd'hui tab opens with.
+ */
+export function homeTodo(plan: FantraxHomePlan, nowMs: number | null = null): HomeNote {
+  // A snapshot too old to act on (decision-brief.ts's 36 h) says only that.
+  const at = Date.parse(plan.dataAsOf);
+  if (nowMs !== null && Number.isFinite(at) && nowMs - at > 36 * 3_600_000) {
+    return { text: `Fantrax lu le ${fmtDay(plan.dataAsOf)} : vérifiez le plan avant d’agir.`, tab: "aujourdhui", hash: "bureau-du-dg" };
+  }
+  const name = (id: string) => plan.players[id]?.n ?? "un joueur";
+  const parts: string[] = [];
+  const fit = plan.capFit?.moves.length ?? 0;
+  if (fit) parts.push(`${fit} ${plural(fit, "mouvement", "mouvements")} actifs / mineures`);
+  const moves = plan.lineup?.moves.length ?? 0;
+  parts.push(moves ? `${moves} ${plural(moves, "mouvement", "mouvements")} d’alignement` : "alignement déjà optimal");
+  if (plan.lineup?.captain) parts.push(`capitaine ${name(plan.lineup.captain.id)}`);
+  const add = plan.waivers?.targets.find((t) => Number.isFinite(t.delta) && t.delta > 0);
+  if (add) parts.push(`meilleur ajout ${name(add.id)} (${add.delta >= 0 ? "+" : "−"}${Math.abs(add.delta).toFixed(1).replace(".", ",")})`);
+  const day = plan.target ? `Pour ${fmtCalendarDay(plan.target.date)}` : "À la synchro";
+  return { text: `${day} : ${parts.join(" · ")}.`, tab: "aujourdhui", hash: "bureau-du-dg" };
+}
 
 /**
  * Lines a Fantrax card lists at most (the draft line included). Past that,
@@ -143,6 +174,8 @@ export function fantraxHomeCard(
   minors = true,
   /** The league's limits, when it publishes its total / IR / Minors caps (the legality line then names them). */
   limits?: Pick<RosterLimits, "maxActive" | "maxReserve" | "maxIr" | "maxMinors" | "maxTotal">,
+  /** The build's clock: a plan baked from a too-old snapshot is not summarized as today's. */
+  nowMs: number | null = null,
 ): HomeCardData {
   const name = (id: string | null | undefined) => (id ? plan.players[id]?.n : undefined) ?? "Un joueur";
   const alerts: HomeAlert[] = [];
@@ -214,6 +247,7 @@ export function fantraxHomeCard(
     syncedText: `À la synchro du ${fmtDateTime(plan.dataAsOf)}`,
     alerts,
     dates,
+    todo: plan.lineup !== undefined ? homeTodo(plan, nowMs) : null,
     // A salary-cap league: the cap line (Active + Reserve only) at the sync.
     note: dynasty
       ? dynastyHomeNote(dynasty)
@@ -241,6 +275,7 @@ export function categoryHomeCard(entry: LeagueEntry, profile: CategoryHomeProfil
     syncedAt: null,
     syncedText: null,
     note: null,
+    todo: null,
     alerts: [],
     dates: [
       {

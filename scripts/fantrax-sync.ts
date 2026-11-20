@@ -51,6 +51,8 @@ import {
 } from "../src/lib/fantrax/config";
 import { fantraxLeagueArg, fantraxPaths } from "./fantrax-paths";
 import { buildDailyPlan, indexSchedule, lineupTarget, seasonFp } from "../src/lib/fantrax/daily-plan";
+import { buildPublicInjuries } from "../src/lib/fantrax/public-injuries-build";
+import { withPublicInjuries } from "../src/lib/fantrax/public-injuries";
 import { PLAN_KIT } from "../src/lib/fantrax/plan-kit";
 import { leagueVor } from "../src/lib/fantrax/points-vor";
 import {
@@ -792,9 +794,13 @@ async function main() {
   // The value model the draft board ranks by, built once from this league's
   // own projected pool (null for a league `points-vor` does not cover).
   const vor = leagueVor(CFG, values.players, (id) => seasonFp(values.players[id]!, CFG), leagueSnap.slotCounts);
+  // The plan reads the public injury report where this snapshot has no fresh
+  // icons of its own (Slapshot: never), as the browser does (state.json
+  // itself keeps Fantrax's icons only).
+  const planState = withPublicInjuries(state, buildPublicInjuries(dataset as unknown as Parameters<typeof buildPublicInjuries>[0], [nhlIds.ids]));
   const plan = buildDailyPlan({
     league: leagueSnap,
-    state,
+    state: planState,
     values,
     schedule,
     teamId: TEAM_ID,

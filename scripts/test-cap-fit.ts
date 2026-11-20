@@ -9,8 +9,8 @@
  */
 import { readFileSync } from "fs";
 import { capFit, capFitByHand, countedValue, type CapFitPlayer } from "../src/lib/fantrax/cap-fit";
-import { buildDailyPlan, planCapFit, type PlanKit } from "../src/lib/fantrax/daily-plan";
-import { PLAN_KIT } from "../src/lib/fantrax/plan-kit";
+import { buildDailyPlan, planCapFit, type DailyPlan, type PlanKit } from "../src/lib/fantrax/daily-plan";
+import { PLAN_KIT, planWithCapFit } from "../src/lib/fantrax/plan-kit";
 import { SLAPSHOT, type SlotCounts, type SlotId } from "../src/lib/fantrax/config";
 import { seasonFp } from "../src/lib/fantrax/draft-inputs";
 import type { LineupCandidate } from "../src/lib/fantrax/lineup";
@@ -93,6 +93,65 @@ const W2: SlotCounts = { C: 0, W: 2, F: 0, D: 0, Skt: 0, G: 0 };
   assert(spots.startsWith("Trop de joueurs comptés") && spots.endsWith("M$). L’effectif reste non conforme : il faudra aussi libérer ou ajouter un joueur.") && !spots.includes("))"), spots);
 }
 
+/**
+ * One legal plan (audit 2026-11-20: the fit sent Bear and Hinds down while
+ * the lineup played them, and Vegas stayed at 25 counted for 23 spots): the
+ * lineup, legality and alerts are the roster's after the fit's moves.
+ */
+function singlePlan(tag: string, plan: DailyPlan, roster: ReadonlyArray<{ id: string; status: string }>) {
+  const fit = plan.capFit!;
+  assert(plan.capFitApplied === true, `${tag}: the plan is built after the fit`);
+  const down = new Set(fit.moves.filter((m) => m.to === "MINORS").map((m) => m.id));
+  const up = new Set(fit.moves.filter((m) => m.to === "RESERVE").map((m) => m.id));
+  for (const l of [plan.lineup, plan.baseLineup]) {
+    if (!l) continue;
+    assert(!l.slots.some((x) => x.id && down.has(x.id)), `${tag}: nobody sent down is in the lineup`);
+    for (const m of l.moves) if (up.has(m.id)) assert(m.from === "MINORS", `${tag}: a called-up player's lineup move starts in the Minors`);
+  }
+  const counted = roster.filter((r) => (down.has(r.id) ? false : up.has(r.id) || r.status === "ACTIVE" || r.status === "RESERVE")).length;
+  if (fit.legal) {
+    assert(counted <= SLAPSHOT.salaryCap!.countedSpots, `${tag}: ${counted} counted after the fit`);
+    assert(!plan.alerts.some((a) => a.code === "over-max-after-moves"), `${tag}: no « portent à 25 » after a legal fit`);
+  }
+  for (const m of fit.moves) {
+    const before = roster.find((r) => r.id === m.id)?.status;
+    assert(!plan.players[m.id] || plan.players[m.id]!.st === before, `${tag}: ${m.id} keeps his current status in the plan (the move starts there)`);
+  }
+}
+
+// ---- 25 counted for 23 spots: the fit and the lineup agree, end state legal.
+{
+  const J = (p: string) => JSON.parse(readFileSync(p, "utf8"));
+  const league = J("src/data/fantrax/slapshot/league.json");
+  const state = J("public/fantrax/slapshot/state.json");
+  const values = J("public/fantrax/slapshot/values.json");
+  const schedule = J("public/fantrax/slapshot/schedule-20262027.json");
+  const dyn = J("public/fantrax/slapshot/dynasty.json");
+  const contracts = slapshotContracts(dyn, Number(String(dyn.season).slice(0, 4)), dyn.params.cap.announced ?? []);
+  const team = SLAPSHOT.defaultTeamId;
+  const roster = (state.rosters[team] ?? []) as Array<{ id: string; status: string; slot: string }>;
+  // Two Minors players with a projection called up to Reserve: 25 counted.
+  const extra = roster
+    .filter((r) => r.status === "MINORS" && values.players[r.id])
+    .sort((a, b) => (values.players[b.id]?.gp ?? 0) - (values.players[a.id]?.gp ?? 0))
+    .slice(0, 2)
+    .map((r) => r.id);
+  assert(extra.length === 2, "two Vegas Minors players to call up");
+  if (extra.length === 2) {
+    const over = roster.map((r) => (extra.includes(r.id) ? { ...r, status: "RESERVE", slot: "RESERVE" } : r));
+    const st = { ...state, rosters: { ...state.rosters, [team]: over } };
+    const nowMs = Date.parse(J("src/data/fantrax/slapshot/today.json").generatedAt);
+    const plan = buildDailyPlan({ league, state: st, values, schedule, teamId: team, nowMs, config: SLAPSHOT, kit: PLAN_KIT, contracts });
+    assert(!!plan.capFit?.moves.length && plan.capFit.fix === "spots", `25 counted: the fit fixes the spots (${plan.capFit?.fix})`);
+    if (plan.capFit) singlePlan("Vegas at 25", plan, over);
+    // The browser's deferred path gives the same plan.
+    const deferred = buildDailyPlan({ league, state: st, values, schedule, teamId: team, nowMs, config: SLAPSHOT, kit: PLAN_KIT, contracts, deferCapFit: true });
+    const fit = deferred.target ? planCapFit({ league, state: st, values, schedule, teamId: team, nowMs: 0, config: SLAPSHOT, kit: PLAN_KIT, contracts }, deferred.target.rosterPeriod) : null;
+    const merged = planWithCapFit({ league, state: st, values, schedule, teamId: team, nowMs, config: SLAPSHOT, kit: PLAN_KIT, contracts }, deferred, fit);
+    assert(JSON.stringify(merged.lineup) === JSON.stringify(plan.lineup) && JSON.stringify(merged.alerts) === JSON.stringify(plan.alerts), "deferred fit + planWithCapFit = the full plan");
+  }
+}
+
 // ---- the committed Slapshot snapshot: every team.
 {
   const J = (p: string) => JSON.parse(readFileSync(p, "utf8"));
@@ -157,6 +216,7 @@ const W2: SlotCounts = { C: 0, W: 2, F: 0, D: 0, Skt: 0, G: 0 };
       assert(Math.abs(plan.capFit.usedBefore - (plan.salary?.used[0] ?? NaN)) < 0.011, `${team.name}: fit payroll ${plan.capFit.usedBefore} = salary line ${plan.salary?.used[0]}`);
       assert((plan.capFit.fix === "cap") === !!plan.salary?.over, `${team.name}: « plafond » exactly when the salary line is over`);
       assert(plan.capFit.gain === null || plan.capFit.gain >= 5, `${team.name}: a move is advised for a gain worth it (${plan.capFit.gain})`);
+      singlePlan(team.name, plan, state.rosters[team.id] ?? []);
     }
   }
   assert(advised > 0, "some Slapshot team gets cap-fit advice");

@@ -180,6 +180,9 @@ export interface StashCandidate {
  * cap hit, cheapest first. `netNegative` when his cap charge (λ × salary
  * above the league minimum) outweighs his points — the dynasty model's own
  * rule for stashing a player.
+ *
+ * `keep`: players never listed (`seatKeepers`, stash-keep.ts: the last
+ * healthy goalie a G seat needs, say).
  */
 export function stashCandidates(
   rows: readonly FantraxRow[],
@@ -187,13 +190,15 @@ export function stashCandidates(
   rules: SalaryCapConfig,
   contracts: ContractsFile,
   n = 6,
+  keep: ReadonlySet<string> = new Set(),
 ): StashCandidate[] {
   const byId = new Map(rows.map((r) => [r.id, r]));
   const lam = contracts.lambda[0] ?? 0;
   const min = contracts.min[0] ?? 0;
   const out: StashCandidate[] = [];
-  for (const e of roster) {
-    if (!rules.countedStatuses.includes(e.status)) continue;
+  const counted = roster.filter((e) => rules.countedStatuses.includes(e.status));
+  for (const e of counted) {
+    if (keep.has(e.id)) continue;
     const c = contracts.players[e.id];
     if (!c || !(c.c[0]! > 0)) continue;
     const r = byId.get(e.id);

@@ -18,14 +18,14 @@ interface MeterProps {
  * before the period's last day. The numbers are always printed; the bar
  * only repeats them.
  */
-function Meter({ label, used, max, projected, binds }: MeterProps) {
+function Meter({ label, used, max, projected, binds, known }: MeterProps & { known: boolean }) {
   const pct = (x: number) => (max && max > 0 ? Math.min(100, (x / max) * 100) : 0);
   return (
     <div>
       <div className="flex items-baseline justify-between gap-2 text-sm">
         <span className="text-slate-300">{label}</span>
         <span className="font-semibold tabular-nums text-white">
-          {used} / {max ?? "?"}
+          {known ? used : "?"} / {max ?? "?"}
         </span>
       </div>
       <div className="relative mt-1.5 h-2.5 overflow-hidden rounded-full bg-cyan-950/70" aria-hidden="true">
@@ -35,11 +35,11 @@ function Meter({ label, used, max, projected, binds }: MeterProps) {
         />
         <div
           className={`absolute inset-y-0 left-0 rounded-full ${binds ? "bg-amber-400" : "bg-cyan-400"}`}
-          style={{ width: `${pct(used)}%` }}
+          style={{ width: `${known ? pct(used) : 0}%` }}
         />
       </div>
       <p className="mt-1 text-xs text-slate-400">
-        Projection fin de période :{" "}
+        {known ? "Projection fin de période : " : "Estimation sur toute la période (compteur non lu) : "}
         <span className={`tabular-nums ${binds ? "text-amber-200" : "text-slate-200"}`}>
           {fmtNum(projected, 1)}
         </span>
@@ -75,6 +75,7 @@ export function CapMeter({ plan }: { plan: DailyPlan }) {
             max={cap.gpMax}
             projected={cap.projectedGp}
             binds={cap.gpBinds}
+            known={cap.known}
           />
           <Meter
             label="Gardiens (départs)"
@@ -82,6 +83,7 @@ export function CapMeter({ plan }: { plan: DailyPlan }) {
             max={cap.gsMax}
             projected={cap.projectedGs}
             binds={cap.gsBinds}
+            known={cap.known}
           />
           {cap.gpBinds || cap.gsBinds ? (
             <p className="flex gap-2 rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-100">
@@ -114,10 +116,13 @@ export function CapMeter({ plan }: { plan: DailyPlan }) {
             </p>
           ) : null}
           {!cap.known ? (
-            <p className="text-xs text-amber-200/80">
-              Utilisation actuelle inconnue (données fxpa indisponibles) : la projection part de zéro.
+            <p className="rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-100">
+              {`Compteurs de la période ${sp?.number ?? ""} non lus : vérifiez-les dans Fantrax. L’estimation suppose l’alignement optimal chaque jour depuis le début de la période.`}
             </p>
           ) : null}
+          <p className="text-xs text-slate-400">
+            {`Plafonds de cette période selon Fantrax : ${cap.gpMax ?? "?"} matchs de patineurs et ${cap.gsMax ?? "?"} départs de gardiens (ils varient avec la longueur de la période).`}
+          </p>
           <p className="text-xs text-slate-400">
             {
               "Si un plafond est atteint au début d'une journée, toute l'équipe cesse de marquer pour le reste de la période; la journée où on le franchit compte au complet."

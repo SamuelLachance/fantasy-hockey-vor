@@ -100,6 +100,11 @@ export interface StateSnapshot {
   /** Fantrax ADP (global, not this league) by Fantrax id. */
   adp: Record<string, number>;
   standings: Array<{ teamId: string; rank: number; record: string; pointsFor: number }>;
+  /**
+   * Set when the public injury report replaced the injury icons
+   * (`withPublicInjuries`): when that report was read. Never in state.json.
+   */
+  injuriesAt?: string;
 }
 
 /** public/fantrax/schedule-20262027.json — [startUTC, away, home] per game. */

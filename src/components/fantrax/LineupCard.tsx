@@ -164,6 +164,7 @@ export function LineupCard({ plan, player, nowMs }: LineupCardProps) {
   const t = plan.target;
   const best = plan.captains[0];
   const current = plan.currentCaptain;
+  const tonightCaptain = plan.lineup?.captain ?? null;
   // Game-lock league: each player locks before his own game; the card counts
   // down to the next one (the whole lineup locks at once elsewhere).
   const locks = plan.locks;
@@ -209,6 +210,12 @@ export function LineupCard({ plan, player, nowMs }: LineupCardProps) {
             caption={t ? `Alignement optimal du ${fmtCalendarDay(t.date)}` : "Alignement optimal"}
           />
           <h3 className="mt-5 text-sm font-semibold text-white">Mouvements à faire dans Fantrax</h3>
+          {plan.capFitApplied && plan.capFit?.moves.length ? (
+            <p className="mt-1 text-xs text-amber-200">
+              {`D’abord les ${plan.capFit.moves.length} mouvement${plan.capFit.moves.length > 1 ? "s" : ""} actifs / mineures (masse salariale, places) : cet alignement est celui de l’effectif après ces mouvements. `}
+              {plan.capFit.moves.map((m) => `${player(m.id)?.n ?? "Nouveau joueur"} → ${moveEndLabel(m.to)}`).join(" · ")}
+            </p>
+          ) : null}
           <MovesList lineup={plan.lineup} player={player} />
         </>
       ) : null}
@@ -228,15 +235,21 @@ export function LineupCard({ plan, player, nowMs }: LineupCardProps) {
               "Le poste Skt compte l'attaque ×1,5 (buts, passes, tirs, mises en échec). Un défenseur y perd ses points de tirs bloqués et de revirements provoqués : le capitaine devrait presque toujours être un attaquant."
             }
           </p>
-          {current ? (
+          {/* One answer: tonight's Skt (the lineup above). The per-game
+              ranking below is the long view, never a second answer. */}
+          {tonightCaptain ? (
+            <p className="mt-3 text-sm text-slate-200">
+              Capitaine ce soir : <span className="font-semibold text-amber-200">{player(tonightCaptain.id)?.n ?? "—"}</span>{" "}
+              <span className="tabular-nums text-slate-400">({fmtSigned(tonightCaptain.gain)} vs son meilleur autre poste)</span>.{" "}
+              {current && current.id === tonightCaptain.id ? "Il y est déjà." : current ? <>Remplace {player(current.id)?.n ?? "le capitaine actuel"} (mouvement ci-dessus).</> : "Le poste Skt est vide : placez-l’y."}
+            </p>
+          ) : current ? (
             <p className="mt-3 text-sm text-slate-200">
               Capitaine actuel : <span className="font-medium text-white">{player(current.id)?.n ?? "—"}</span>.{" "}
               {best && best.id !== current.id && current.delta < 0 ? (
                 <>
-                  Nommer <span className="font-medium text-amber-200">{player(best.id)?.n}</span> capitaine
-                  (et replacer les autres) ajoute{" "}
-                  <span className="font-semibold tabular-nums text-amber-200">{fmtSigned(-current.delta)} pt</span>{" "}
-                  par match à l&apos;alignement par match.
+                  À long terme, <span className="font-medium text-amber-200">{player(best.id)?.n}</span> rapporte{" "}
+                  <span className="font-semibold tabular-nums text-amber-200">{fmtSigned(-current.delta)} pt</span> de plus par match.
                 </>
               ) : (
                 <>{"C'est déjà le meilleur choix."}</>
@@ -257,7 +270,7 @@ export function LineupCard({ plan, player, nowMs }: LineupCardProps) {
           {plan.captains.length > 0 ? (
             <>
               <h4 className="mt-3 text-xs font-medium uppercase tracking-wider text-slate-400">
-                Meilleurs capitaines (écart par match avec le meilleur choix)
+                À long terme (par match, calendrier ignoré; actifs et réserve seulement)
               </h4>
               <ol className="mt-1 flex flex-wrap gap-2 text-sm">
                 {plan.captains.map((c, i) => (

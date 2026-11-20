@@ -286,17 +286,16 @@ export function FantraxLeagueProvider({
           ? initialPlan
           : null
         : deferFit
-          ? {
-              ...computed,
-              capFit:
-                fit?.key === fitKey && fit.b === bundle
-                  ? fit.v
-                  : teamId === initialPlan.teamId && initialPlan.target?.rosterPeriod === fitFrom
-                    ? initialPlan.capFit
-                    : undefined,
-            }
+          ? fit?.key === fitKey && fit.b === bundle && bundle && state && planNowMs !== null && kit?.withCapFit
+            ? // One legal plan: the lineup and legality on the roster after the fit's moves.
+              kit.withCapFit({ ...bundle, state, teamId, nowMs: planNowMs, config, vor, contracts: bundle.contracts, kit }, computed, fit.v)
+            : {
+                ...computed,
+                capFit:
+                  teamId === initialPlan.teamId && initialPlan.target?.rosterPeriod === fitFrom ? initialPlan.capFit : undefined,
+              }
           : computed,
-    [computed, teamId, initialPlan, deferFit, fit, fitKey, bundle, fitFrom],
+    [computed, teamId, initialPlan, deferFit, fit, fitKey, bundle, fitFrom, state, planNowMs, config, vor, kit],
   );
   // A game-lock league re-plans at each of its players' locks (locked players
   // then stay put); a period-lock league when the whole lineup locks.

@@ -20,6 +20,8 @@
  *
  * Run: npm run league:revalue [-- --league <slug>]
  */
+import { buildPublicInjuries } from "../src/lib/fantrax/public-injuries-build";
+import { withPublicInjuries } from "../src/lib/fantrax/public-injuries";
 import { existsSync, readFileSync } from "fs";
 import { writeFileAtomic } from "../src/lib/atomic-write";
 import { buildDailyPlan } from "../src/lib/fantrax/daily-plan";
@@ -105,7 +107,8 @@ const contracts = CFG.salaryCap && existsSync(PATHS.contracts) ? read<ContractsF
 if (CFG.salaryCap && !contracts) console.warn("WARN: no contracts.json: the plan carries no cap line");
 const plan = buildDailyPlan({
   league,
-  state,
+  // As the sync: the public injury report where the snapshot has no fresh icons.
+  state: withPublicInjuries(state, buildPublicInjuries(dataset as unknown as Parameters<typeof buildPublicInjuries>[0], [nhlIds])),
   values: nextValues,
   schedule,
   teamId: today.teamId,

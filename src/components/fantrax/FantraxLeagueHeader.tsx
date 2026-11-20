@@ -131,7 +131,7 @@ export function FantraxLeagueHeader() {
           }
         </span>
       </p>
-      <SnakeDisclaimerShort className="max-w-3xl" />
+      <SnakeDisclaimerShort className="max-w-3xl" foldOnPhones />
     </div>
   );
 }

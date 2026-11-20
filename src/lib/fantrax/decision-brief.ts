@@ -5,6 +5,8 @@ import type { DailyPlan } from "./daily-plan";
 import type { LeagueSnapshotBundle } from "./league-client";
 import type { LiveOverlay } from "./live";
 import type { LeagueTab } from "../leagues/registry";
+import { FANTRAX_NO_TEAM, NON_PLAYING_ICONS } from "./config";
+import { deadReasonLabel, fmtDay, fmtNum, fmtTime, moveEndLabel } from "./league-copy";
 
 export type SourceStatus = "fresh" | "stale" | "unknown";
 export type SourceId = "rosters" | "injuries" | "waivers" | "caps" | "projections" | "schedule";
@@ -56,10 +58,23 @@ export function briefSource(
 }
 
 export interface BriefAction {
-  id: "data" | "roster" | "lineup" | "salary" | "cap-fit" | "games-cap" | "waiver" | "goalies";
+  id:
+    | "stale"
+    | "data"
+    | "roster"
+    | "lineup"
+    | "captain"
+    | "salary"
+    | "cap-fit"
+    | "goalie-need"
+    | "games-cap"
+    | "waiver"
+    | "goalies";
   tone: "rose" | "amber" | "cyan";
   title: string;
   detail: string;
+  /** The concrete moves, one per line (« Logan Mailloux : D → Blessés (IR) »). */
+  steps?: string[];
   tab?: LeagueTab;
   hash?: string;
 }
@@ -77,6 +92,24 @@ export interface DecisionBriefModel {
   actions: BriefAction[];
   stale: number;
   unknown: number;
+  /**
+   * The league snapshot is older than `STALE_SNAPSHOT_MS`: its injury icons,
+   * games counters and claims are not a reading of today.
+   */
+  staleSnapshot: boolean;
+  /** Injury statuses can be acted on (a recent snapshot, or the public report over an old one). */
+  injuriesTrusted: boolean;
+}
+
+/** Past this age a league snapshot's statuses, counters and claims are not acted on. */
+export const STALE_SNAPSHOT_MS = 36 * HOUR;
+/** Moves listed in the brief itself (the lineup card lists them all). */
+export const BRIEF_MAX_STEPS = 8;
+
+/** The snapshot is too old for its statuses, counters and claims to be acted on. */
+export function snapshotIsStale(fetchedAt: string, nowMs: number | null): boolean {
+  const at = Date.parse(fetchedAt);
+  return nowMs !== null && Number.isFinite(nowMs) && Number.isFinite(at) && nowMs - at > STALE_SNAPSHOT_MS;
 }
 
 export function decisionBrief({
@@ -95,9 +128,14 @@ export function decisionBrief({
   const snapshotAt = bundle?.state.fetchedAt ?? plan.dataAsOf;
   const liveApplies = !!live && live.rosterPeriod === (plan.target?.rosterPeriod ?? bundle?.state.rosterPeriod) && !!live.rosters[plan.teamId];
   const detailsAvailable = config.features.fxpa && (bundle?.state.fxpaOk ?? plan.fxpaOk);
+  // The public injury report over this snapshot (public-injuries.ts): the
+  // injury source is then that report, dated by its own read.
+  const injuriesAt = bundle ? (bundle.state.injuriesAt ?? null) : (plan.injuriesAt ?? null);
   const sources: BriefSource[] = [
     briefSource("rosters", liveApplies ? live.fetchedAt : snapshotAt, nowMs, true, liveApplies),
-    briefSource("injuries", snapshotAt, nowMs, detailsAvailable, false, config.features.fxpa),
+    injuriesAt
+      ? briefSource("injuries", injuriesAt, nowMs, true)
+      : briefSource("injuries", snapshotAt, nowMs, detailsAvailable, false, config.features.fxpa),
     briefSource("waivers", snapshotAt, nowMs, detailsAvailable, false, config.features.fxpa),
     ...(config.features.gamesCaps ? [briefSource("caps", snapshotAt, nowMs, detailsAvailable && !!plan.cap?.known)] : []),
     briefSource("projections", bundle?.values.projectionsAt, nowMs, !!bundle),
@@ -131,22 +169,170 @@ export function decisionBrief({
   const stale = sources.filter((s) => s.status === "stale").length;
   const unknown = sources.filter((s) => s.status === "unknown").length;
   const source = (id: SourceId) => sources.find((s) => s.id === id);
-  if (stale || unknown || !targetCurrent) {
-    actions.push({ id: "data", tone: "amber", title: "Vérifier les données avant d’agir", detail: "Les effectifs en direct ne mettent pas à jour les blessures, les réclamations ou les plafonds. Vérifiez les sources ci-dessous et confirmez la situation dans Fantrax.", hash: "fiabilite" });
+  const name = (id: string | null | undefined) => (id ? (plan.players[id]?.n ?? "Nouveau joueur") : "—");
+  const staleSnapshot = snapshotIsStale(snapshotAt, nowMs);
+  const injuriesTrusted = !staleSnapshot || (!!injuriesAt && source("injuries")?.status === "fresh");
+
+  // ---- the data first, only when it changes what can be acted on
+  if (staleSnapshot) {
+    actions.push({
+      id: "stale",
+      tone: "rose",
+      title: `Fantrax lu le ${fmtDay(snapshotAt)} : vérifiez avant d’agir`,
+      detail: `${injuriesTrusted ? `Les blessures viennent du rapport public du ${fmtDay(injuriesAt!)}. Les ` : "Les blessures, les "}compteurs de matchs et les réclamations de cette lecture ne sont pas fiables : ils sont mis de côté ci-dessous.`,
+      hash: "fiabilite",
+    });
+  } else if (
+    !targetCurrent ||
+    // A source this league never publishes (Slapshot's waivers) is not a
+    // reason to stop: only one that failed to read or aged.
+    sources.some((s) => s.availability !== "not-published" && (s.status === "stale" || s.status === "unknown"))
+  ) {
+    actions.push({ id: "data", tone: "amber", title: "Vérifier les données avant d’agir", detail: "Une source est ancienne ou n’a pas pu être lue. Vérifiez les sources ci-dessous et confirmez la situation dans Fantrax.", hash: "fiabilite" });
   }
-  const errors = plan.alerts.filter((a) => a.level === "error");
-  if (errors.length) actions.push({ id: "roster", tone: "rose", title: "Examiner la légalité de l’effectif", detail: `${errors.length} signalement${errors.length > 1 ? "s" : ""} bloquant${errors.length > 1 ? "s" : ""} dans le plan. Vérifiez les limites et les statuts avant le verrouillage.`, hash: "alertes" });
-  if (lineup?.moves.length) actions.push({ id: "lineup", tone: "cyan", title: "Préparer les mouvements d’alignement", detail: `${lineup.moves.length} changement${lineup.moves.length > 1 ? "s" : ""} de poste ou de statut proposé${lineup.moves.length > 1 ? "s" : ""}. Confirmez les joueurs disponibles et les verrous dans Fantrax.`, hash: "alignement" });
-  if (plan.salary?.over) actions.push({ id: "salary", tone: "rose", title: "Réduire la masse salariale", detail: "La masse calculée dépasse le plafond. Les salaires inconnus et les contrats projetés doivent aussi être vérifiés.", tab: "plafond" });
-  else if (plan.capFit?.moves.length) actions.push({ id: "cap-fit", tone: "cyan", title: "Examiner la répartition actifs / mineures", detail: `${plan.capFit.moves.length} mouvement${plan.capFit.moves.length > 1 ? "s" : ""} proposé${plan.capFit.moves.length > 1 ? "s" : ""} pour le plafond ou les places disponibles. Consultez les conséquences avant de modifier l’effectif.`, tab: "mon-equipe", hash: "masse-salariale" });
-  if (plan.cap && (plan.cap.gpBinds || plan.cap.gsBinds)) actions.push({ id: "games-cap", tone: "amber", title: "Réserver les matchs aux meilleurs départs", detail: source("caps")?.status === "fresh" ? "Un plafond de matchs peut limiter la période. Consultez les joueurs à laisser sur le banc et les compteurs." : "Un plafond apparaît contraignant dans le scénario; les compteurs doivent être confirmés dans Fantrax.", hash: "plafonds" });
-  const target = targetCurrent && config.features.fxpa ? plan.waivers.targets[0] : null;
-  if (target && Number.isFinite(target.delta) && target.delta > 0 && plan.waivers.claimsLeft !== 0) {
-    const name = plan.players[target.id]?.n ?? "La meilleure cible";
-    const cost = target.drop ? target.drop.action === "minors" ? "Un joueur doit passer aux mineures." : "Un joueur doit être libéré : vérifiez sa valeur dynastie avant de le perdre." : "Aucun joueur à libérer dans le scénario.";
-    actions.push({ id: "waiver", tone: "cyan", title: `Étudier ${name}`, detail: `${signed(target.delta)} points projetés sur le reste de la période${target.rental ? "; gain temporaire, coût projeté ensuite" : ""}. ${cost}${plan.waivers.claimsLeft === null ? " Réclamations restantes inconnues." : ""}${source("waivers")?.status !== "fresh" ? " Disponibilité à confirmer." : ""}`, tab: "ballottage" });
+
+  // ---- legality: the named fix of each blocking alert
+  const legalSteps: string[] = [];
+  const L = plan.legality;
+  for (const a of plan.alerts) {
+    if (a.level !== "error") continue;
+    if (a.code === "illegal-roster") {
+      for (const id of L.fixes) legalSteps.push(`${name(id)} : ${moveEndLabel(plan.players[id]?.st ?? "MINORS")} → ${moveEndLabel(L.fixTo[id] ?? "ACTIVE")}`);
+      for (const id of L.reserveFills) legalSteps.push(`${name(id)} : ${moveEndLabel(plan.players[id]?.st ?? "MINORS")} → Réserve (compte sans jouer)`);
+      if (L.shortBy > 0) legalSteps.push(`Encore ${L.shortBy} joueur${L.shortBy > 1 ? "s" : ""} à ajouter pour atteindre le minimum`);
+    } else if (a.code === "dead-active") {
+      if (!injuriesTrusted && (a.detail === "injured" || a.detail === "suspended")) continue;
+      legalSteps.push(`${name(a.ids?.[0])} : ${a.slot ?? "actif"} → ${a.to ? moveEndLabel(a.to) : "à remplacer"} (${deadReasonLabel(a.detail)})`);
+    } else if (a.code === "healthy-ir") {
+      if (!injuriesTrusted) continue;
+      for (const id of a.ids ?? []) legalSteps.push(`${name(id)} : Blessés (IR) → Réserve (en santé selon ${injuriesAt ? "le rapport public" : "Fantrax"})`);
+    } else if (a.code === "roster-limit") {
+      // Too many in Reserve (or Active) NOW, but tonight's lineup moves end
+      // within the limit: the lineup action is the fix, not a second order.
+      if (lineup && (a.detail === "too-many-reserve" || a.detail === "too-many-active") && a.limit !== undefined) {
+        const up = new Set(plan.capFitApplied ? (plan.capFit?.moves ?? []).filter((m) => m.to === "RESERVE").map((m) => m.id) : []);
+        const active = lineup.slots.filter((x) => !!x.id).length;
+        const promoted = lineup.moves.filter((m) => (m.from === "MINORS" || m.from === "INJURED_RESERVE") && !up.has(m.id)).length;
+        const after = a.detail === "too-many-active" ? active : L.counts.counted + promoted - active;
+        if (after <= a.limit) continue;
+      }
+      legalSteps.push(`Limite dépassée${a.slot ? ` au poste ${a.slot}` : ""} : ${a.count ?? "?"}/${a.limit ?? "?"}`);
+    }
   }
-  if (targetCurrent && plan.goalies.some((g) => !!g.game)) actions.push({ id: "goalies", tone: "amber", title: "Confirmer les gardiens partants", detail: "Les probabilités de départ viennent du modèle de tandem. Elles ne remplacent pas l’annonce d’un partant.", hash: "gardiens" });
+  if (legalSteps.length) {
+    actions.push({ id: "roster", tone: "rose", title: "Rendre l’effectif légal", detail: "Un effectif illégal ne marque aucun point pour la période d’alignement.", steps: legalSteps.slice(0, BRIEF_MAX_STEPS), hash: "alertes" });
+  }
+
+  // ---- salary cap: the fit's moves (the lineup below is planned after them)
+  if (plan.capFit?.moves.length) {
+    const fit = plan.capFit;
+    const why =
+      fit.fix === "cap"
+        ? "pour passer sous le plafond"
+        : fit.fix === "floor"
+          ? "pour atteindre le plancher"
+          : fit.fix === "spots"
+            ? `pour revenir à ${config.salaryCap?.countedSpots ?? ""} joueurs comptés`
+            : fit.gain !== null
+              ? `: ${signed(fit.gain)} pts projetés d’ici la fin de la saison`
+              : "pour un meilleur alignement";
+    actions.push({
+      id: "cap-fit",
+      tone: fit.fix ? "rose" : "cyan",
+      title: `${fit.moves.length} mouvement${fit.moves.length > 1 ? "s" : ""} actifs / mineures ${why}`,
+      detail: `Masse comptée : ${money(fit.usedBefore)} → ${money(fit.usedAfter)}.${fit.legal ? "" : " L’effectif reste à corriger après ces mouvements."} L’alignement proposé en tient déjà compte.`,
+      steps: fit.moves.slice(0, BRIEF_MAX_STEPS).map((m) => `${name(m.id)} : ${moveEndLabel(plan.players[m.id]?.st ?? "ACTIVE")} → ${moveEndLabel(m.to)}`),
+      tab: "mon-equipe",
+      hash: "masse-salariale",
+    });
+  } else if (plan.salary?.over) {
+    actions.push({ id: "salary", tone: "rose", title: "Réduire la masse salariale", detail: "La masse calculée dépasse le plafond. Les salaires inconnus et les contrats projetés doivent aussi être vérifiés.", tab: "plafond" });
+  }
+
+  // ---- goalies: fewer playable counted goalies than G seats
+  const gSeats = config.slots.counts.G ?? 0;
+  const goalieAdd = plan.waivers.targets.find((t) => isGoalie(plan.players[t.id]) && t.delta > 0 && fitsCap(plan, bundle, t));
+  if (gSeats > 0 && injuriesTrusted) {
+    const counted = plan.goalies.filter((g) => ["ACTIVE", "RESERVE"].includes(plan.players[g.id]?.st ?? "") && !ruledOut(plan.players[g.id]));
+    if (counted.length < gSeats) {
+      actions.push({
+        id: "goalie-need",
+        tone: "rose",
+        title:
+          counted.length === 0
+            ? "Aucun gardien compté en santé : ajoutez-en un"
+            : `${counted.length} gardien${counted.length > 1 ? "s" : ""} compté${counted.length > 1 ? "s" : ""} en santé pour ${gSeats} postes : ajoutez un partant`,
+        detail: `${counted.length ? `${counted.map((g) => `${name(g.id)} : ${pct(g.pStart)} de départ ce soir`).join(", ")}. ` : ""}Un poste G vide ne marque rien.`,
+        ...(goalieAdd
+          ? { steps: [`Meilleur gardien libre : ${name(goalieAdd.id)} · ${signed(goalieAdd.delta)} pts sur la période${goalieAdd.drop ? ` · ${goalieAdd.drop.action === "minors" ? `${name(goalieAdd.drop.id)} → Mineures` : `libérer ${name(goalieAdd.drop.id)}`}` : ""}`] }
+          : {}),
+        tab: config.features.fxpa ? "ballottage" : "joueurs",
+      });
+    }
+  }
+
+  // ---- tonight's lineup: the moves themselves
+  if (lineup?.moves.length) {
+    const gameOf = new Map(lineup.slots.filter((x) => x.id).map((x) => [x.id!, x.game]));
+    const steps = lineup.moves.map((m) => {
+      const game = perGame ? gameOf.get(m.id) : null;
+      return `${name(m.id)} : ${moveEndLabel(m.from)} → ${moveEndLabel(m.to)}${game ? ` · match à ${fmtTime(game.startUTC)}` : ""}`;
+    });
+    actions.push({
+      id: "lineup",
+      tone: "cyan",
+      title: `${lineup.moves.length} mouvement${lineup.moves.length > 1 ? "s" : ""} d’alignement${nextLock ? ` avant ${fmtTime(nextLock)}` : ""}`,
+      detail: `${Number.isFinite(lineup.total) ? `Alignement prévu : ${fmtNum(lineup.total, 1)} pts. ` : ""}${perGame ? "Chaque joueur se verrouille avant son propre match." : "Tout l’alignement se verrouille au premier match."}`,
+      steps: steps.length > BRIEF_MAX_STEPS ? [...steps.slice(0, BRIEF_MAX_STEPS - 1), `et ${steps.length - BRIEF_MAX_STEPS + 1} autres dans l’alignement`] : steps,
+      hash: "alignement",
+    });
+  }
+  // The captain of TONIGHT's lineup (its Skt): the one answer.
+  if (config.features.captainSlot && lineup?.captain) {
+    const c = lineup.captain;
+    const game = lineup.slots.find((x) => x.slot === "Skt" && x.id === c.id)?.game;
+    actions.push({
+      id: "captain",
+      tone: "amber",
+      title: `Capitaine ce soir : ${name(c.id)}`,
+      detail: `${game ? `${game.home ? "vs" : "@"} ${game.opp} à ${fmtTime(game.startUTC)} · ` : ""}${signed(c.gain)} pt par rapport à son meilleur autre poste.`,
+      hash: "alignement",
+    });
+  }
+
+  if (plan.cap && (plan.cap.gpBinds || plan.cap.gsBinds) && !staleSnapshot) {
+    actions.push({ id: "games-cap", tone: "amber", title: "Réserver les matchs aux meilleurs départs", detail: source("caps")?.status === "fresh" ? "Un plafond de matchs peut limiter la période. Consultez les joueurs à laisser sur le banc et les compteurs." : "Un plafond apparaît contraignant dans le scénario; les compteurs doivent être confirmés dans Fantrax.", hash: "plafonds" });
+  }
+
+  // ---- the best add (Ballottage where the league publishes it, else the free agents)
+  const target = targetCurrent ? plan.waivers.targets.find((t) => Number.isFinite(t.delta) && t.delta > 0 && fitsCap(plan, bundle, t)) : null;
+  const shownAsGoalie = actions.some((a) => a.id === "goalie-need") && target?.id === goalieAdd?.id;
+  if (target && plan.waivers.claimsLeft !== 0 && !shownAsGoalie) {
+    const cost = target.drop
+      ? target.drop.action === "minors"
+        ? `${name(target.drop.id)} passe aux mineures.`
+        : `Libérer ${name(target.drop.id)} : vérifiez sa valeur dynastie avant de le perdre.`
+      : "Aucun joueur à libérer dans le scénario.";
+    const status = plan.players[target.id]?.st;
+    actions.push({
+      id: "waiver",
+      tone: "cyan",
+      title: `${status === "WW" ? "Réclamer" : "Ajouter"} ${name(target.id)} (${signed(target.delta)} pts)`,
+      detail: `${signed(target.delta)} points projetés sur le reste de la période${target.rental ? "; gain temporaire, coût projeté ensuite" : ""}. ${cost}${config.features.fxpa && plan.waivers.claimsLeft === null ? " Réclamations restantes inconnues." : ""}${!config.features.fxpa || source("waivers")?.status !== "fresh" ? " Disponibilité à confirmer." : ""}${plan.salary && bundle?.contracts ? " Son salaire tient sous le plafond." : ""}`,
+      tab: config.features.fxpa ? "ballottage" : "joueurs",
+    });
+  }
+  const tonightGoalies = targetCurrent ? plan.goalies.filter((g) => !!g.game && g.pStart > 0 && ["ACTIVE", "RESERVE"].includes(plan.players[g.id]?.st ?? "ACTIVE")) : [];
+  if (tonightGoalies.length) {
+    actions.push({
+      id: "goalies",
+      tone: "amber",
+      title: "Confirmer les gardiens partants",
+      detail: "Probabilités du modèle de tandem : elles ne remplacent pas l’annonce d’un partant.",
+      steps: [...tonightGoalies].sort((a, b) => b.pStart - a.pStart).map((g) => `${name(g.id)} : ${pct(g.pStart)} de départ · ${g.game!.home ? "vs" : "@"} ${g.game!.opp} à ${fmtTime(g.game!.startUTC)}`),
+      hash: "gardiens",
+    });
+  }
   return {
     sources,
     coverage,
@@ -160,8 +346,29 @@ export function decisionBrief({
     actions,
     stale,
     unknown,
+    staleSnapshot,
+    injuriesTrusted,
   };
 }
+
+/** A salary-cap league: the add's cap hit (net of a released player's) fits this season's room. */
+function fitsCap(plan: DailyPlan, bundle: LeagueSnapshotBundle | null, t: DailyPlan["waivers"]["targets"][number]): boolean {
+  const room = plan.salary?.room[0];
+  const contracts = bundle?.contracts;
+  if (room === undefined || !contracts) return true;
+  const hit = contracts.players[t.id]?.c[0];
+  if (hit === undefined) return false;
+  // Released or sent down, the other player's hit leaves the counted payroll.
+  const freed = t.drop ? (contracts.players[t.drop.id]?.c[0] ?? 0) : 0;
+  return hit - freed <= room + 1e-9;
+}
+
+const isGoalie = (p: DailyPlan["players"][string] | undefined) => !!p && p.e.split(",").includes("G");
+const ruledOut = (p: DailyPlan["players"][string] | undefined) =>
+  !p || !p.t || p.t === FANTRAX_NO_TEAM || (p.icons ?? []).some((i) => NON_PLAYING_ICONS.includes(i));
+const NBSP = " ";
+const pct = (p: number) => `${Math.round(p * 100)}${NBSP}%`;
+const money = (m: number) => `${m.toFixed(1).replace(".", ",")}${NBSP}M$`;
 
 function signed(value: number): string {
   return `${value >= 0 ? "+" : "−"}${Math.abs(value).toFixed(1).replace(".", ",")}`;

@@ -13,7 +13,13 @@
  * matchup cadence, roster limits and which of caps / minors / captain /
  * dynasty it has. Nothing here is a Captains number in disguise.
  *
- * Run: npx tsx scripts/check-fantrax-data.ts [--league <slug>]
+ * `--scope snapshot` checks everything but the dynasty values, `--scope
+ * dynasty` only them (the daily refresh runs both, so a dynasty build that
+ * fails its gates costs only dynasty.json, never the day's rosters,
+ * injuries and counters: audit 2026-11-20, Captains served its 3 October
+ * snapshot for seven weeks over a K bound). Default: both.
+ *
+ * Run: npx tsx scripts/check-fantrax-data.ts [--league <slug>] [--scope all|snapshot|dynasty]
  */
 import { existsSync, readFileSync } from "fs";
 import { FANTRAX_GROUPS, eligibleGroups, parseGroups } from "../src/lib/fantrax/config";
@@ -32,6 +38,7 @@ import type {
 
 const ROOT = process.cwd();
 const CFG = fantraxLeagueArg(process.argv.slice(2), "check:league");
+const SCOPE = checkScope(process.argv.slice(2));
 const P = fantraxPaths(CFG, ROOT);
 const EXPECTED_TEAMS = CFG.teams;
 const EXPECTED_SCORING_PERIODS = CFG.cadence.scoringPeriods;
@@ -462,6 +469,9 @@ if (overrides) {
   }
 }
 
+// Everything the dynasty block adds is kept apart (`--scope`).
+const errorsBeforeDynasty = errors.length;
+const warningsBeforeDynasty = warnings.length;
 // ---- dynasty values (optional file for the Captains profile; gated when
 // present; REQUIRED for the Slapshot profile, whose draft and cap views are
 // built on it; forbidden for a league whose config has no keeper-forever model)
@@ -523,12 +533,26 @@ if (!CFG.features.dynasty) {
   }
 }
 
+const dynastyErrors = errors.splice(errorsBeforeDynasty);
+const dynastyWarnings = warnings.splice(warningsBeforeDynasty);
+if (SCOPE === "dynasty") {
+  // The snapshot's own findings are another step's: only the dynasty's count.
+  errors.length = 0;
+  warnings.length = 0;
+}
+if (SCOPE !== "snapshot") {
+  errors.push(...dynastyErrors);
+  warnings.push(...dynastyWarnings);
+} else if (dynastyErrors.length) {
+  warnings.push(`${dynastyErrors.length} dynasty finding(s) left to --scope dynasty`);
+}
+
 // /league is public: the baked files may name teams but never their owners.
-for (const [label, data] of Object.entries({ league, today, state, values, pool })) {
+for (const [label, data] of Object.entries(SCOPE === "dynasty" ? {} : { league, today, state, values, pool })) {
   if (data && /"owner/i.test(JSON.stringify(data))) errors.push(`${label} carries an owner field (owner names must not be published)`);
 }
 
-if (today && today.teamId !== CFG.defaultTeamId) {
+if (SCOPE !== "dynasty" && today && today.teamId !== CFG.defaultTeamId) {
   errors.push(`today.json is for ${today.teamId} (expected default team ${CFG.defaultTeamId})`);
 }
 
@@ -539,7 +563,7 @@ if (errors.length > 0) {
 }
 
 console.log(
-  `OK: Fantrax snapshot ${CFG.slug} — ${Object.keys(values?.players ?? {}).length} value records, ${pool?.counts.total ?? 0} pool players (${pool?.counts.prospects ?? 0} prospects), ${schedule?.games.length ?? 0} games, synced ${state?.fetchedAt}; ${dynastyNote}`,
+  `OK: Fantrax ${SCOPE === "all" ? "snapshot" : SCOPE === "snapshot" ? "snapshot (dynasty apart)" : "dynasty values"} ${CFG.slug} — ${Object.keys(values?.players ?? {}).length} value records, ${pool?.counts.total ?? 0} pool players (${pool?.counts.prospects ?? 0} prospects), ${schedule?.games.length ?? 0} games, synced ${state?.fetchedAt}; ${dynastyNote}`,
 );
 
 /**
@@ -636,4 +660,14 @@ function checkSlapshotDynasty(path: string): { errors: string[]; warnings: strin
     warnings: warns,
     note: `dynasty ${recs.length} players (λ ${lambda[0]} pts/M$, cap ${cap0} M$, ${covered}/${held.size} held players valued)`,
   };
+}
+
+/** `--scope all|snapshot|dynasty` (all by default). */
+function checkScope(args: readonly string[]): "all" | "snapshot" | "dynasty" {
+  const i = args.indexOf("--scope");
+  if (i < 0) return "all";
+  const v = args[i + 1];
+  if (v === "all" || v === "snapshot" || v === "dynasty") return v;
+  console.error(`FAIL: check:league — --scope must be all, snapshot or dynasty (got ${v ?? "nothing"})`);
+  process.exit(1);
 }

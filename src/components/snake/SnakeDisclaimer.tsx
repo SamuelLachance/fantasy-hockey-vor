@@ -20,7 +20,14 @@ export function SnakeDisclaimerShort({
   className = "",
   withLink = true,
   inPage = false,
+  foldOnPhones = false,
 }: {
+  /**
+   * League headers: on phones the notice is one line that opens to the full
+   * text (still before the first « Snake : … » chip); wider screens show it
+   * in full.
+   */
+  foldOnPhones?: boolean;
   className?: string;
   /** Link to the methodology. */
   withLink?: boolean;
@@ -34,7 +41,9 @@ export function SnakeDisclaimerShort({
   return (
     <p className={`flex gap-1.5 text-xs leading-relaxed text-slate-400 ${className}`.trim()}>
       <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
-      <span>
+      {/* Phones, league headers: two lines; a tap (or focus) shows it all. The
+          whole text stays in the page for screen readers, before the first chip. */}
+      <span {...(foldOnPhones ? { tabIndex: 0, className: "max-sm:line-clamp-2 max-sm:focus-within:line-clamp-none rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/80" } : {})}>
         {SNAKE_DISCLAIMER_SHORT}
         {withLink ? (
           <>
