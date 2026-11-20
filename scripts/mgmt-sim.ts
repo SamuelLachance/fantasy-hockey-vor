@@ -28,6 +28,7 @@ import { A1_SHARE, backToBackShares, skaterPlayProbability } from "../src/lib/fa
 import type { LineupCandidate } from "../src/lib/fantrax/lineup";
 import { CAPTAINS_DYNASTY, type SlotId } from "../src/lib/fantrax/config";
 import { returnOdds } from "./mgmt-absence";
+import { fetchAllStatsRest, StatsRestOverflow } from "../src/lib/nhl-stats-rest";
 
 /** Absent players' later days: worth their odds of being back (on; lost 21 [13, 29] points a team-season in backtest-mgmt-waivers.ts, not shipped), or nothing (off, as shipped). */
 export const RETURN_MODEL = { on: false };
@@ -147,7 +148,9 @@ export const ROOKIE = { off: 1.5, dxD: 0.8, goalie: 2.5 };
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const UA = "fantasy-hockey-vor management backtest (personal read-only helper)";
 let lastFetch = 0;
-async function getJson(url: string): Promise<{ data: any[]; total: number }> {
+/** Every row of a report: the server pages by 100 whatever `limit` says (src/lib/nhl-stats-rest.ts). */
+const getJson = (url: string): Promise<{ data: any[]; total: number }> => fetchAllStatsRest<Record<string, any>>(url, getPage);
+async function getPage(url: string): Promise<{ data: any[]; total: number }> {
   for (let attempt = 0; attempt < 4; attempt++) {
     const wait = lastFetch + 1150 - Date.now();
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
@@ -166,13 +169,15 @@ async function getJson(url: string): Promise<{ data: any[]; total: number }> {
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 async function windowRows(kind: string, report: string, season: string, from: Date, to: Date): Promise<any[]> {
   const exp = encodeURIComponent(`seasonId=${season} and gameTypeId=2 and gameDate>="${iso(from)}" and gameDate<"${iso(to)}"`);
-  const j = await getJson(`https://api.nhle.com/stats/rest/en/${kind}/${report}?isAggregate=false&isGame=true&start=0&limit=-1&cayenneExp=${exp}`);
-  if ((j.total >= 10000 || j.data.length < j.total) && to.getTime() - from.getTime() > 86400000) {
+  try {
+    return (await getJson(`https://api.nhle.com/stats/rest/en/${kind}/${report}?isAggregate=false&isGame=true&cayenneExp=${exp}`)).data;
+  } catch (err) {
+    // 10,000 rows or more in the window: halve it (a short read throws as is).
+    if (!(err instanceof StatsRestOverflow) || to.getTime() - from.getTime() <= 86400000) throw err;
     const mid = new Date((from.getTime() + to.getTime()) / 2);
     mid.setUTCHours(0, 0, 0, 0);
     return [...(await windowRows(kind, report, season, from, mid)), ...(await windowRows(kind, report, season, mid, to))];
   }
-  return j.data;
 }
 
 /** Fetches the missing cache files of a season (game lines + last season's aggregates). */
@@ -188,7 +193,7 @@ export async function ensureSeason(dir: string, season: string): Promise<void> {
     }
     const fs = join(dir, `nhlstats-${kind}-${report}-${prev}-season.json`);
     if (!existsSync(fs)) {
-      const j = await getJson(`https://api.nhle.com/stats/rest/en/${kind}/${report}?isAggregate=false&isGame=false&start=0&limit=-1&cayenneExp=seasonId=${prev}%20and%20gameTypeId=2`);
+      const j = await getJson(`https://api.nhle.com/stats/rest/en/${kind}/${report}?isAggregate=false&isGame=false&cayenneExp=seasonId=${prev}%20and%20gameTypeId=2`);
       writeFileSync(fs, JSON.stringify(j.data));
     }
   }

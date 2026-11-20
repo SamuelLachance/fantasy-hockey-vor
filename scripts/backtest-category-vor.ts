@@ -42,6 +42,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from "path";
 import { applyCategoryVor, type CategoryVorOptions, type CategoryVorResult, type LeaguePoolPlayer } from "../src/lib/leagues/category-vor";
 import { parseLeagueProfile } from "../src/lib/leagues/profile";
+import { fetchAllStatsRest } from "../src/lib/nhl-stats-rest";
 import type { CategoryLeagueProfile } from "../src/lib/leagues/types";
 
 // ---------------------------------------------------------------- args
@@ -92,14 +93,22 @@ async function fetchMissing(dir: string): Promise<void> {
   const cached = async (name: string, url: string) => {
     const f = join(dir, name);
     if (existsSync(f)) return;
-    const j = await getJson(url);
+    // The server pages by 100 rows whatever `limit` says: every page, or nothing written.
+    const j = await fetchAllStatsRest<Record<string, unknown>>(url, async (u) => {
+      const page = (await getJson(u)) as { data: Array<Record<string, unknown>>; total: number } | null;
+      if (!page) throw new Error(`${u}: unavailable`);
+      return page;
+    }).catch((e: Error) => {
+      console.error("ERR", e.message);
+      return null;
+    });
     if (j) writeFileSync(f, JSON.stringify(j));
   };
   const enc = encodeURIComponent;
   for (let y = 2017; y <= 2025; y++) {
     const sid = `${y}${y + 1}`;
     for (const [kind, rep] of [["skater", "realtime"], ["skater", "summary"], ["goalie", "summary"], ["skater", "bios"], ["goalie", "bios"]] as const) {
-      await cached(`${kind}_${rep}_${sid}.json`, `${STATS}/${kind}/${rep}?isAggregate=false&isGame=false&limit=-1&start=0&cayenneExp=${enc(`gameTypeId=2 and seasonId=${sid}`)}`);
+      await cached(`${kind}_${rep}_${sid}.json`, `${STATS}/${kind}/${rep}?isAggregate=false&isGame=false&cayenneExp=${enc(`gameTypeId=2 and seasonId=${sid}`)}`);
     }
   }
   for (const [sid, [start, end]] of Object.entries(WEEK_SEASONS)) {
@@ -108,7 +117,7 @@ async function fetchMissing(dir: string): Promise<void> {
       const b = new Date(d + 6 * 86_400_000).toISOString().slice(0, 10);
       const exp = `gameTypeId=2 and gameDate>="${a}" and gameDate<="${b}"`;
       for (const [kind, rep] of [["skater", "summary"], ["skater", "realtime"], ["goalie", "summary"]] as const) {
-        await cached(`wk_${sid}_${a}_${kind}_${rep}.json`, `${STATS}/${kind}/${rep}?isAggregate=true&isGame=true&limit=-1&start=0&cayenneExp=${enc(exp)}`);
+        await cached(`wk_${sid}_${a}_${kind}_${rep}.json`, `${STATS}/${kind}/${rep}?isAggregate=true&isGame=true&cayenneExp=${enc(exp)}`);
       }
     }
   }

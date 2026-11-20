@@ -93,8 +93,8 @@ const espn = {
 const goalieRows = [{ playerId: 5, goalieFullName: "Goalie Five", teamAbbrevs: "MTL", gamesPlayed: 7, wins: 4, shutouts: 1, saves: 190, shotsAgainst: 205 }];
 const responses = (withGames: boolean) => [
   ...(withGames ? [{ match: "skater/timeonice?isAggregate=false&isGame=true", body: { data: gameRows, total: gameRows.length } }] : []),
-  { match: "skater/timeonice?limit=-1&cayenneExp=seasonId=20252026", body: { data: prior(0) } },
-  { match: "skater/timeonice?limit=-1&cayenneExp=seasonId=20242025", body: { data: prior(1) } },
+  { match: "skater/timeonice?cayenneExp=seasonId=20252026", body: { data: prior(0) } },
+  { match: "skater/timeonice?cayenneExp=seasonId=20242025", body: { data: prior(1) } },
   { match: "skater/summary?", body: { data: summary } },
   { match: "skater/realtime?", body: { data: realtime } },
   { match: "skater/faceoffwins?", body: { data: faceoffs } },
