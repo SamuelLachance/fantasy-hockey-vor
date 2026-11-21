@@ -180,7 +180,7 @@ export function fantraxHomeCard(
   const name = (id: string | null | undefined) => (id ? plan.players[id]?.n : undefined) ?? "Un joueur";
   const alerts: HomeAlert[] = [];
   if (plan.legality.illegal || plan.legality.need > 0) {
-    alerts.push({ level: "error", text: legalitySummary(plan.legality, minors, limits), tab: "aujourdhui", hash: "alertes" });
+    alerts.push({ level: plan.legality.resolved && plan.legality.need <= 0 ? "warn" : "error", text: legalitySummary(plan.legality, minors, limits), tab: "aujourdhui", hash: "alertes" });
   }
   const empty: string[] = [];
   // One line for every roster limit passed (a drafting team can pass three at once).
@@ -191,10 +191,10 @@ export function fantraxHomeCard(
     const text = alertText(a, name) ?? CAP_LEAGUE_COPY.alertText(a, name);
     if (!text) continue;
     if (a.code === "empty-slot") {
-      empty.push(text.replace(/\.$/, ""));
+      if (!a.resolved) empty.push(text.replace(/\.$/, ""));
       continue;
     }
-    if (a.code === "roster-limit") {
+    if (a.code === "roster-limit" && !a.resolved) {
       limitsOver.push(text.replace(/\.$/, ""));
       continue;
     }

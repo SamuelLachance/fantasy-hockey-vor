@@ -266,11 +266,11 @@ export function alertText(a: PlanAlert, name: NameOf): string | null {
       return `${who} occupe un poste ${a.slot ?? ""} actif mais ne peut pas marquer (${deadReasonLabel(a.detail)}).${DEAD_MOVE_TAIL[a.to ?? "none"]}`;
     }
     case "empty-slot":
-      return `${n} ${plural(n, "poste", "postes")} ${a.slot ?? ""} ${plural(n, "vide", "vides")}.`;
+      return `${n} ${plural(n, "poste", "postes")} ${a.slot ?? ""} ${plural(n, "vide", "vides")}${a.resolved ? " : les mouvements d’alignement proposés le comblent" : ""}.`;
     case "healthy-ir":
       return `En santé sur la liste des blessés (illégal après 2 périodes d'alignement) : ${(a.ids ?? []).map((id) => name(id)).join(", ")}.`;
     case "roster-limit":
-      return `${LIMIT_LABEL[a.detail ?? ""] ?? "Limite d'effectif dépassée"}${a.slot ? ` ${a.slot}` : ""} : ${n}/${a.limit ?? "?"}.`;
+      return `${LIMIT_LABEL[a.detail ?? ""] ?? "Limite d'effectif dépassée"}${a.slot ? ` ${a.slot}` : ""} : ${n}/${a.limit ?? "?"}${a.resolved ? " : les mouvements d’alignement proposés règlent la limite" : ""}.`;
     case "over-max-after-moves":
       return `Les mouvements suggérés portent Actifs + Réserve à ${n} (max. ${a.limit ?? "?"}) : envoyez un joueur aux mineures ou libérez-en un.`;
     case "fxpa-down":
@@ -297,6 +297,8 @@ export function alertText(a: PlanAlert, name: NameOf): string | null {
 export function legalitySummary(
   l: {
     illegal: boolean;
+    /** Legal once tonight's proposed lineup moves are made. */
+    resolved?: boolean;
     need: number;
     minTotal: number;
     counts: { active: number; reserve: number; ir: number; minors: number; counted: number };
@@ -321,6 +323,7 @@ export function legalitySummary(
   if (l.need > 0) {
     return `Alignement illégal : ${base}. Il en manque ${l.need} — sinon l'équipe ne marque aucun point.`;
   }
+  if (l.illegal && l.resolved) return `Alignement à régler : ${base}. Les mouvements d’alignement proposés le rendent légal.`;
   return l.illegal ? `Alignement illégal : ${base}.` : `Alignement légal : ${base}.`;
 }
 

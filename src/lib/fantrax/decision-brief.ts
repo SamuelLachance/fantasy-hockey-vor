@@ -126,6 +126,7 @@ export function decisionBrief({
   nowMs: number | null;
 }): DecisionBriefModel {
   const snapshotAt = bundle?.state.fetchedAt ?? plan.dataAsOf;
+  const rosterReadLive = !!live?.rosters[plan.teamId];
   const liveApplies = !!live && live.rosterPeriod === (plan.target?.rosterPeriod ?? bundle?.state.rosterPeriod) && !!live.rosters[plan.teamId];
   const detailsAvailable = config.features.fxpa && (bundle?.state.fxpaOk ?? plan.fxpaOk);
   // The public injury report over this snapshot (public-injuries.ts): the
@@ -171,6 +172,12 @@ export function decisionBrief({
   const source = (id: SourceId) => sources.find((s) => s.id === id);
   const name = (id: string | null | undefined) => (id ? (plan.players[id]?.n ?? "Nouveau joueur") : "—");
   const staleSnapshot = snapshotIsStale(snapshotAt, nowMs);
+  // Each player's status once the salary-cap fit's moves are made: the plan
+  // after them keeps everyone's current status (the moves start there), and
+  // a goalie the fit calls up is a counted goalie.
+  const fitTo = new Map(plan.capFitApplied ? (plan.capFit?.moves ?? []).map((m) => [m.id, m.to] as const) : []);
+  const statusOf = (id: string) => fitTo.get(id) ?? plan.players[id]?.st ?? "";
+  const counted = (id: string) => statusOf(id) === "ACTIVE" || statusOf(id) === "RESERVE";
   const injuriesTrusted = !staleSnapshot || (!!injuriesAt && source("injuries")?.status === "fresh");
 
   // ---- the data first, only when it changes what can be acted on
@@ -185,8 +192,16 @@ export function decisionBrief({
   } else if (
     !targetCurrent ||
     // A source this league never publishes (Slapshot's waivers) is not a
-    // reason to stop: only one that failed to read or aged.
-    sources.some((s) => s.availability !== "not-published" && (s.status === "stale" || s.status === "unknown"))
+    // reason to stop: only one that failed to read or aged. The rosters'
+    // quarter-hour clock is the live read's: a day-old sync, or a live read
+    // that succeeded, is not a reason either (Slapshot opened with
+    // « Vérifier les données » an hour after its sync).
+    sources.some(
+      (s) =>
+        s.availability !== "not-published" &&
+        (s.status === "unknown" ||
+          (s.status === "stale" && !(s.id === "rosters" && (rosterReadLive || (s.ageMs ?? Infinity) <= BRIEF_REFRESH_MS.injuries)))),
+    )
   ) {
     actions.push({ id: "data", tone: "amber", title: "Vérifier les données avant d’agir", detail: "Une source est ancienne ou n’a pas pu être lue. Vérifiez les sources ci-dessous et confirmez la situation dans Fantrax.", hash: "fiabilite" });
   }
@@ -206,7 +221,7 @@ export function decisionBrief({
     } else if (a.code === "healthy-ir") {
       if (!injuriesTrusted) continue;
       for (const id of a.ids ?? []) legalSteps.push(`${name(id)} : Blessés (IR) → Réserve (en santé selon ${injuriesAt ? "le rapport public" : "Fantrax"})`);
-    } else if (a.code === "roster-limit") {
+    } else if (a.code === "roster-limit" && !a.resolved) {
       // Too many in Reserve (or Active) NOW, but tonight's lineup moves end
       // within the limit: the lineup action is the fix, not a second order.
       if (lineup && (a.detail === "too-many-reserve" || a.detail === "too-many-active") && a.limit !== undefined) {
@@ -216,7 +231,12 @@ export function decisionBrief({
         const after = a.detail === "too-many-active" ? active : L.counts.counted + promoted - active;
         if (after <= a.limit) continue;
       }
-      legalSteps.push(`Limite dépassée${a.slot ? ` au poste ${a.slot}` : ""} : ${a.count ?? "?"}/${a.limit ?? "?"}`);
+      const over = (a.count ?? 0) - (a.limit ?? 0);
+      legalSteps.push(
+        a.detail === "too-many-reserve" && over > 0
+          ? `Trop de joueurs en réserve : ${a.count}/${a.limit} · envoyez-en ${over} aux mineures, libérez-en ou ajoutez un joueur pour un poste actif vide`
+          : `Limite dépassée${a.slot ? ` au poste ${a.slot}` : ""} : ${a.count ?? "?"}/${a.limit ?? "?"}`,
+      );
     }
   }
   if (legalSteps.length) {
@@ -233,7 +253,9 @@ export function decisionBrief({
           ? "pour atteindre le plancher"
           : fit.fix === "spots"
             ? `pour revenir à ${config.salaryCap?.countedSpots ?? ""} joueurs comptés`
-            : fit.gain !== null
+            : fit.fix === "reserve"
+              ? `pour ne laisser que ${config.limits.maxReserve} joueurs en réserve`
+              : fit.gain !== null
               ? `: ${signed(fit.gain)} pts projetés d’ici la fin de la saison`
               : "pour un meilleur alignement";
     actions.push({
@@ -253,16 +275,16 @@ export function decisionBrief({
   const gSeats = config.slots.counts.G ?? 0;
   const goalieAdd = plan.waivers.targets.find((t) => isGoalie(plan.players[t.id]) && t.delta > 0 && fitsCap(plan, bundle, t));
   if (gSeats > 0 && injuriesTrusted) {
-    const counted = plan.goalies.filter((g) => ["ACTIVE", "RESERVE"].includes(plan.players[g.id]?.st ?? "") && !ruledOut(plan.players[g.id]));
-    if (counted.length < gSeats) {
+    const healthy = plan.goalies.filter((g) => counted(g.id) && !ruledOut(plan.players[g.id]));
+    if (healthy.length < gSeats) {
       actions.push({
         id: "goalie-need",
         tone: "rose",
         title:
-          counted.length === 0
+          healthy.length === 0
             ? "Aucun gardien compté en santé : ajoutez-en un"
-            : `${counted.length} gardien${counted.length > 1 ? "s" : ""} compté${counted.length > 1 ? "s" : ""} en santé pour ${gSeats} postes : ajoutez un partant`,
-        detail: `${counted.length ? `${counted.map((g) => `${name(g.id)} : ${pct(g.pStart)} de départ ce soir`).join(", ")}. ` : ""}Un poste G vide ne marque rien.`,
+            : `${healthy.length} gardien${healthy.length > 1 ? "s" : ""} compté${healthy.length > 1 ? "s" : ""} en santé pour ${gSeats} postes : ajoutez un partant`,
+        detail: `${healthy.length ? `${healthy.map((g) => `${name(g.id)} : ${pct(g.pStart)} de départ ce soir`).join(", ")}. ` : ""}Un poste G vide ne marque rien.`,
         ...(goalieAdd
           ? { steps: [`Meilleur gardien libre : ${name(goalieAdd.id)} · ${signed(goalieAdd.delta)} pts sur la période${goalieAdd.drop ? ` · ${goalieAdd.drop.action === "minors" ? `${name(goalieAdd.drop.id)} → Mineures` : `libérer ${name(goalieAdd.drop.id)}`}` : ""}`] }
           : {}),
@@ -305,9 +327,20 @@ export function decisionBrief({
   }
 
   // ---- the best add (Ballottage where the league publishes it, else the free agents)
-  const target = targetCurrent ? plan.waivers.targets.find((t) => Number.isFinite(t.delta) && t.delta > 0 && fitsCap(plan, bundle, t)) : null;
-  const shownAsGoalie = actions.some((a) => a.id === "goalie-need") && target?.id === goalieAdd?.id;
-  if (target && plan.waivers.claimsLeft !== 0 && !shownAsGoalie) {
+  // Never two adds that release the same player: with the goalie add shown,
+  // the best add is another one, with another drop.
+  const goalieShown = actions.some((a) => a.id === "goalie-need" && a.steps) ? goalieAdd : undefined;
+  const target = targetCurrent
+    ? plan.waivers.targets.find(
+        (t) =>
+          Number.isFinite(t.delta) &&
+          t.delta > 0 &&
+          fitsCap(plan, bundle, t) &&
+          t.id !== goalieShown?.id &&
+          !(goalieShown?.drop && t.drop?.id === goalieShown.drop.id),
+      )
+    : null;
+  if (target && plan.waivers.claimsLeft !== 0) {
     const cost = target.drop
       ? target.drop.action === "minors"
         ? `${name(target.drop.id)} passe aux mineures.`
@@ -322,7 +355,7 @@ export function decisionBrief({
       tab: config.features.fxpa ? "ballottage" : "joueurs",
     });
   }
-  const tonightGoalies = targetCurrent ? plan.goalies.filter((g) => !!g.game && g.pStart > 0 && ["ACTIVE", "RESERVE"].includes(plan.players[g.id]?.st ?? "ACTIVE")) : [];
+  const tonightGoalies = targetCurrent ? plan.goalies.filter((g) => !!g.game && g.pStart > 0 && (!plan.players[g.id] || counted(g.id))) : [];
   if (tonightGoalies.length) {
     actions.push({
       id: "goalies",

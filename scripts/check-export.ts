@@ -293,7 +293,11 @@ const BUDGETS: Budget[] = [
   // coverage and ordered priorities) adds ~8 KB gzip to Aujourd’hui only:
   // Captains 52.6, Slapshot 54.9. Portfolio and notebook remain lazy team-tab
   // chunks, outside this initial payload. Keep ~2 KB room per daily page.
-  { label: "Captains · Aujourd’hui", match: isTab("captains-dynasty", ["aujourdhui"]), js: 55, htmlRaw: 300, htmlGz: 40 },
+  // 2026-11-21 integration (Reserve limit): the seat fill (reserve-fit.ts)
+  // that keeps a waiver add from overfilling Reserve, and the « réglé par
+  // les mouvements » state of a limit tonight's lineup fixes, in the shared
+  // planner: +0.6 KB on every Fantrax tab (measured 55.2); 55 → 55.7.
+  { label: "Captains · Aujourd’hui", match: isTab("captains-dynasty", ["aujourdhui"]), js: 55.7, htmlRaw: 300, htmlGz: 40 },
   {
     label: "Captains · autres onglets",
     match: isTab("captains-dynasty", ["repechage", "joueurs", "ballottage", "mon-equipe"]),
@@ -404,7 +408,9 @@ const BUDGETS: Budget[] = [
     // 75.5 keeps ~0.4 KB.
     // 2026-10-29: lock-safe pickups and held unknown slots in the shared
     // planner bring Repêchage to 75.7 KB (measured deploy build).
-    js: 76.5,
+    // 2026-11-21 integration (Reserve limit in the shared planner, see
+    // Captains · Aujourd’hui): Repêchage 76.5 measured; 77 keeps ~0.5 KB.
+    js: 77,
     htmlRaw: 200,
     htmlGz: 35,
   },
@@ -412,9 +418,17 @@ const BUDGETS: Budget[] = [
   // chunks plus its own shell chunk (the league pack above: its words and
   // pieces, the contracts read). Its HTML is smaller: 20 lineup slots but a
   // 1-to-2-day matchup panel instead of a 7-to-14-day one.
-  { label: "Slapshot · Aujourd’hui", match: isTab("slapshot", ["aujourdhui"]), js: 57, htmlRaw: 300, htmlGz: 40 },
+  // 2026-11-21 integration (Reserve limit): the seat fill (reserve-fit.ts)
+  // that keeps a waiver add from overfilling Reserve, and the « réglé par
+  // les mouvements » state of a limit tonight's lineup fixes, in the shared
+  // planner: +0.6 KB on every Fantrax tab (measured 57.4); 57 → 58.
+  { label: "Slapshot · Aujourd’hui", match: isTab("slapshot", ["aujourdhui"]), js: 58, htmlRaw: 300, htmlGz: 40 },
   // Plafond (league contracts) and Actifs (asset scores): their own chunks, data fetched on demand (cap-plan.json, dynasty-table.json, fxea getDraftPicks).
-  { label: "Slapshot · Plafond / Actifs", match: isTab("slapshot", ["plafond", "actifs"]), js: 45, htmlRaw: 100, htmlGz: 20 },
+  // 2026-11-21 integration (Reserve limit): the seat fill (reserve-fit.ts)
+  // that keeps a waiver add from overfilling Reserve, and the « réglé par
+  // les mouvements » state of a limit tonight's lineup fixes, in the shared
+  // planner: +0.6 KB on every Fantrax tab (measured 45.6); 45 → 46.
+  { label: "Slapshot · Plafond / Actifs", match: isTab("slapshot", ["plafond", "actifs"]), js: 46, htmlRaw: 100, htmlGz: 20 },
   { label: "Captains · Actifs", match: isTab("captains-dynasty", ["actifs"]), js: 45, htmlRaw: 100, htmlGz: 20 },
   // Échanges (the trade evaluator): the Actifs chunks (asset scores, fxea
   // picks) plus its own 20.3 KB chunk (TradeTab and src/lib/trade: team value
@@ -439,7 +453,9 @@ const BUDGETS: Budget[] = [
     // 2026-11-20 management boost: +0.2 KB on every Fantrax tab (the public
     // injury report's read, the one-legal-plan path; its code is a lazy chunk
     // and the kit's), Repêchage 77.9 → 78.1; 78.5 keeps ~0.4 KB.
-    js: 78.5,
+    // 2026-11-21 integration (Reserve limit in the shared planner, see
+    // Captains · Aujourd’hui): Repêchage 78.7 measured; 79.2 keeps ~0.5 KB.
+    js: 79.2,
     htmlRaw: 200,
     htmlGz: 35,
   },

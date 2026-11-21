@@ -62,6 +62,7 @@ import {
   type RosterEntry,
   type RosterEvaluation,
 } from "./roster-rules";
+import { reserveExcess } from "./reserve-fit";
 import { skaterSlotValue } from "./scoring";
 import type {
   LeagueSnapshot,
@@ -212,6 +213,11 @@ export interface PlanAlert {
   detail?: string;
   /** dead-active: where to move him. */
   to?: DeadMove;
+  /**
+   * roster-limit / empty-slot: tonight's proposed lineup moves end within the
+   * limit (a Reserve excess the moves seat in Active, a seat they fill).
+   */
+  resolved?: boolean;
 }
 
 export interface PlanLineup {
@@ -272,6 +278,8 @@ export interface DailyPlan {
     reserveFills: string[];
     /** Where each dead active player should go (same after-moves count as the fixes). */
     deadMoves: Record<string, DeadMove>;
+    /** Illegal now, legal once tonight's proposed lineup moves are made (every illegal issue is `resolved`). */
+    resolved?: boolean;
     /** Players still missing after every possible Minors/IR move. */
     shortBy: number;
   };
@@ -359,7 +367,7 @@ export interface DailyPlan {
     gain: number | null;
     legal: boolean;
     /** What made the roster illegal before (null: it was legal; the moves only score more). */
-    fix: "cap" | "floor" | "spots" | null;
+    fix: "cap" | "floor" | "spots" | "reserve" | null;
   } | null;
   /**
    * The lineup, legality and alerts are those of the roster AFTER the
@@ -1114,9 +1122,21 @@ export function buildDailyPlan(input: PlanInputs): DailyPlan {
         },
       )
     : [];
+  // An add never leaves more players in Reserve than the Active seats can
+  // take back out (reserve-fit.ts): Vegas 2026-11-20 was told to drop its
+  // second goalie for a D, which left 4 in a 3-seat Reserve.
+  const seatsOf = (id: string): readonly string[] => {
+    const rec = values.players[id];
+    const slot = onRoster.get(id)?.slot;
+    return rec ? eligibleSlots(rec.e, config) : slot ? [slot] : [];
+  };
+  const countedNow = roster.filter((r) => r.status === "ACTIVE" || r.status === "RESERVE").map((r) => r.id);
+  const excessOf = (ids: readonly string[]) => reserveExcess(ids.map(seatsOf), slotCounts, limits.maxReserve);
+  const excessNow = excessOf(countedNow);
   // Keep the best few per position so one deep position can't hide the rest.
   const perGroup = new Map<string, number>();
   const targets = allTargets
+    .filter((t) => excessOf([...countedNow.filter((id) => id !== t.drop?.id), t.id]) <= excessNow)
     .filter((t) => {
       const g = waiverGroup(values.players[t.id]!.e);
       const n = perGroup.get(g) ?? 0;
@@ -1186,19 +1206,30 @@ export function buildDailyPlan(input: PlanInputs): DailyPlan {
   }
   const ageH = (nowMs - Date.parse(state.fetchedAt)) / 3_600_000;
   if (ageH > 36) alerts.push({ level: "warn", code: "stale-data", count: Math.round(ageH) });
+  // Tonight's lineup after its moves: how many sit in Active, how many the
+  // moves bring up from the Minors / IR (Reserve = counted - Active).
+  const seated = lineup ? lineup.slots.filter((x) => !!x.id).length : null;
+  const broughtUp = lineup ? lineup.moves.filter((m) => m.from === "MINORS" || m.from === "INJURED_RESERVE").length : 0;
+  const resolvedBy = (code: string, limit: number): boolean =>
+    seated !== null &&
+    (code === "too-many-reserve"
+      ? evaluation.counts.counted + broughtUp - seated <= limit
+      : code === "too-many-active" && seated <= limit);
   for (const issue of evaluation.issues) {
     if (issue.code === "below-min") {
       alerts.push({ level: "error", code: "illegal-roster", count: issue.count, limit: issue.limit, ids: fixes });
     } else if (issue.code === "healthy-ir") {
       alerts.push({ level: issue.illegal ? "error" : "warn", code: "healthy-ir", ids: issue.ids });
     } else {
+      const resolved = resolvedBy(issue.code, issue.limit);
       alerts.push({
-        level: "error",
+        level: resolved ? "warn" : "error",
         code: "roster-limit",
         detail: issue.code,
         count: issue.count,
         limit: issue.limit,
         slot: issue.slot,
+        ...(resolved ? { resolved } : {}),
       });
     }
   }
@@ -1214,7 +1245,10 @@ export function buildDailyPlan(input: PlanInputs): DailyPlan {
   }
   for (const s of slotOrder) {
     const f = evaluation.slots[s];
-    if (f && f.empty > 0) alerts.push({ level: "warn", code: "empty-slot", slot: s, count: f.empty });
+    if (!f || f.empty <= 0) continue;
+    // A seat tonight's moves fill is said as such, not as a hole.
+    const filled = lineup ? lineup.slots.filter((x) => x.slot === s && !!x.id).length : 0;
+    alerts.push({ level: filled >= f.max ? "info" : "warn", code: "empty-slot", slot: s, count: f.empty, ...(filled >= f.max ? { resolved: true } : {}) });
   }
   const promotedTonight = (tonightRes?.moves ?? []).filter((m) => m.from === "MINORS" || m.from === "INJURED_RESERVE").length;
   const afterMoves =
@@ -1302,7 +1336,18 @@ export function buildDailyPlan(input: PlanInputs): DailyPlan {
           daysLeft: periodDays.length,
         }
       : null,
-    legality: { ...evaluation, fixes, fixTo, reserveFills, deadMoves, shortBy },
+    legality: {
+      ...evaluation,
+      fixes,
+      fixTo,
+      reserveFills,
+      deadMoves,
+      shortBy,
+      ...(evaluation.illegal &&
+      evaluation.issues.every((i) => !i.illegal || ((i.code === "too-many-reserve" || i.code === "too-many-active") && resolvedBy(i.code, i.limit)))
+        ? { resolved: true }
+        : {}),
+    },
     alerts,
     lineup,
     baseLineup,

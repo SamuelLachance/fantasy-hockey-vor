@@ -170,6 +170,16 @@ assert.equal(reported.sources.find((s) => s.id === "injuries")?.status, "fresh",
 // ---- B9: a source the league never publishes is not « vérifier les données »
 const slapFresh = decisionBrief({ ...args, config: SLAPSHOT, plan: { ...concrete, locks: { minutesBefore: 5, next: "2026-10-29T22:55:00Z", last: "2026-10-29T22:55:00Z", locked: [] } }, bundle: { ...freshBundle, state: { ...freshBundle.state, fxpaOk: false, injuriesAt: recent } } });
 assert(!slapFresh.actions.some((a) => a.id === "data"), "unpublished waivers do not keep a permanent data warning");
+// The rosters' quarter-hour clock is the live read's: an hour-old sync with
+// no live read is not « vérifier les données » (Slapshot 2026-11-20), a
+// day-and-a-half-old one is.
+const slapPlan = { ...concrete, locks: { minutesBefore: 5, next: "2026-10-29T22:55:00Z", last: "2026-10-29T22:55:00Z", locked: [] } };
+const slapState = (ageMs: number) => ({ ...freshBundle, state: { ...freshBundle.state, fxpaOk: false, injuriesAt: recent, fetchedAt: new Date(now - ageMs).toISOString() } });
+const hourOld = decisionBrief({ ...args, live: null, config: SLAPSHOT, plan: slapPlan, bundle: slapState(3_600_000) });
+assert.equal(hourOld.sources.find((s) => s.id === "rosters")?.status, "stale", "the roster tile still shows its age");
+assert(!hourOld.actions.some((a) => a.id === "data"), "an hour-old sync without a live read is not a data warning");
+const dayOld = decisionBrief({ ...args, live: null, config: SLAPSHOT, plan: slapPlan, bundle: slapState(30 * 3_600_000) });
+assert(dayOld.actions.some((a) => a.id === "data"), "a 30-hour-old roster read is");
 
 // ---- goalies: fewer healthy counted goalies than seats, and adds that fit the cap
 const gPlan = structuredClone(concrete);
@@ -191,5 +201,24 @@ const capped = { ...gPlan, salary: { room: [1] } as unknown as DailyPlan["salary
 const pricey = decisionBrief({ ...args, config: SLAPSHOT, plan: capped, bundle: { ...freshBundle, state: { ...freshBundle.state, fxpaOk: false, injuriesAt: recent }, contracts: { players: { g3: { c: [3] } } } as unknown as LeagueSnapshotBundle["contracts"] } });
 assert(!pricey.actions.find((a) => a.id === "goalie-need")?.steps, "an add over the cap room is never proposed");
 assert(!pricey.actions.some((a) => a.id === "waiver"), "nor as the best add");
+// Two adds never release the same player (Vegas 2026-11-20: Brossoit for
+// the goalie seat and Komarov as the best add, both « libérer Niederreiter »).
+const dup = structuredClone(gPlan);
+dup.waivers.targets = [
+  { id: "g3", status: "FA", delta: 6, ros: 10, days: 3, fpg: 4, drop: { id: "fallback", action: "drop", fpg: 3.5 } },
+  { id: "fa", status: "FA", delta: 5, ros: 10, days: 3, fpg: 5, drop: { id: "fallback", action: "drop", fpg: 3.5 } },
+];
+const dupBrief = decisionBrief({ ...args, config: SLAPSHOT, plan: dup, bundle: { ...freshBundle, state: { ...freshBundle.state, fxpaOk: false, injuriesAt: recent } } });
+assert(dupBrief.actions.find((a) => a.id === "goalie-need")?.steps?.[0]?.includes("libérer Repli"), "the goalie add names its release");
+assert(!dupBrief.actions.some((a) => a.id === "waiver"), "the best add is never a second release of the same player");
+// A goalie the salary-cap fit calls up is a counted goalie.
+const called = structuredClone(gPlan);
+called.players.g4 = { n: "Rappelé", t: "SEA", e: "G", st: "MINORS", fpg: 3, src: "proj" };
+called.goalies.push({ id: "g4", pStart: 0.3, perStart: 3, value: 0.9, b2b: false, game: null });
+called.capFit = { moves: [{ id: "g4", to: "RESERVE" }], usedBefore: 90, usedAfter: 90, gain: null, legal: true, fix: "reserve" };
+called.capFitApplied = true;
+const calledBrief = decisionBrief({ ...args, config: SLAPSHOT, plan: called, bundle: { ...freshBundle, state: { ...freshBundle.state, fxpaOk: false, injuriesAt: recent } } });
+assert(!calledBrief.actions.some((a) => a.id === "goalie-need"), "the fit's goalie call-up fills the second G seat");
+assert(calledBrief.actions.find((a) => a.id === "cap-fit")?.title.includes("3 joueurs en réserve"), "the Reserve fix says why");
 
 console.log("OK: Fantrax decision brief (source clocks, coverage, expiry, locks and pickup tradeoffs)");

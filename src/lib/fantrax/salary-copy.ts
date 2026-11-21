@@ -57,7 +57,9 @@ export function capFitLine(fit: NonNullable<DailyPlan["capFit"]>, name: (id: str
         ? "Ajustement au plancher"
         : fit.fix === "spots"
           ? "Trop de joueurs comptés"
-          : "Mineures et réserve";
+          : fit.fix === "reserve"
+            ? "Trop de joueurs en réserve"
+            : "Mineures et réserve";
   return `${title} : ${acts} (${money}${gain}).${still}`;
 }
 

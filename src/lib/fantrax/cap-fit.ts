@@ -10,8 +10,11 @@
  * sixth right winger is worth what he adds to the lineup, not his own season
  * total. Best-improvement local search over single moves (a player down, a
  * player up) and swaps, from the roster as it is and from the rule by hand,
- * with the cap, the floor, the 23 spots and the Minors limit as constraints
- * (a large penalty outside them until the roster is legal). The search runs
+ * with the cap, the floor, the 23 spots, the Minors limit and the Reserve
+ * limit as constraints (a large penalty outside them until the roster is
+ * legal). The Reserve limit is what the Active seats cannot hold
+ * (`reserve-fit.ts`): 23 counted with one goalie leave 4 in a 3-seat
+ * Reserve, so a goalie call-up (or a skater down) is part of the fit. The search runs
  * on `searchDays` evenly spaced days (a lineup solve per day per roster
  * tried); every roster it stepped through is then re-scored on all the days,
  * and the best of those is the advice — the sample alone overfit (it advised
@@ -28,7 +31,9 @@ import type { DailyPlan } from "./daily-plan";
 import { bestFpg, isGoalieRecord, seasonFp } from "./draft-inputs";
 import { optimizeLineup, type LineupCandidate } from "./lineup";
 import { dayToDayFactor, skaterPlayProbability } from "./points-model";
+import { reserveExcess } from "./reserve-fit";
 import { salaryUsage, type ContractsFile } from "./salary-cap";
+import { eligibleSlots } from "./config";
 import type { LeagueSnapshot, ValuesSnapshot } from "./snapshot-types";
 
 export interface CapFitPlayer {
@@ -37,6 +42,8 @@ export interface CapFitPlayer {
   status: string;
   /** Cap hit this season, M$. */
   hit: number;
+  /** Active slots he may fill (the Reserve limit's seat fill); absent: the limit is not checked. */
+  eligible?: readonly string[];
 }
 
 export interface CapFitRules {
@@ -45,6 +52,8 @@ export interface CapFitRules {
   /** Counted spots (Active + Reserve): 23. */
   spots: number;
   maxMinors: number;
+  /** Reserve seats (Slapshot: 3): counted players the Active seats cannot hold must fit there. */
+  maxReserve?: number;
 }
 
 export interface CapFitMove {
@@ -60,7 +69,7 @@ export interface CapFitResult {
   /** Expected lineup points over all the days (weighted), before / after. */
   before: number;
   after: number;
-  /** The counted roster is within the cap, the floor, the spots and the Minors limit after the moves. */
+  /** The counted roster is within the cap, the floor, the spots, the Minors and the Reserve limits after the moves. */
   legal: boolean;
   /** Lineups the fit solved (its cost; test-cap-fit.ts bounds it). */
   solves: number;
@@ -157,10 +166,20 @@ export function capFit(
   const start = new Set(movable.filter((p) => p.status !== "MINORS").map((p) => p.id));
   const minorsFixed = players.filter((p) => p.status === "MINORS").length - movable.filter((p) => p.status === "MINORS").length;
   const used = (s: ReadonlySet<string>) => [...s].reduce((a, id) => a + (hit.get(id) ?? 0), 0);
+  const eligible = new Map(movable.map((p) => [p.id, p.eligible]));
+  const checkReserve = rules.maxReserve !== undefined && movable.every((p) => p.eligible);
+  const overReserve = (s: ReadonlySet<string>) =>
+    checkReserve ? reserveExcess([...s].map((id) => eligible.get(id)!), slots, rules.maxReserve!) : 0;
   const offBy = (s: ReadonlySet<string>) => {
     const u = used(s);
     const minors = movable.length - s.size + minorsFixed;
-    return Math.max(0, u - rules.cap) + Math.max(0, rules.floor - u) + Math.max(0, s.size - rules.spots) * 10 + Math.max(0, minors - rules.maxMinors) * 10;
+    return (
+      Math.max(0, u - rules.cap) +
+      Math.max(0, rules.floor - u) +
+      Math.max(0, s.size - rules.spots) * 10 +
+      Math.max(0, minors - rules.maxMinors) * 10 +
+      overReserve(s) * 10
+    );
   };
 
   // The search sample: evenly spaced days, each standing for its share of all of them.
@@ -278,7 +297,7 @@ export function capFit(
     usedAfter: u,
     before: fullValue(start),
     after: fullValue(cur),
-    legal: u <= rules.cap + 1e-9 && u >= rules.floor - 1e-9 && cur.size <= rules.spots && minors <= rules.maxMinors,
+    legal: u <= rules.cap + 1e-9 && u >= rules.floor - 1e-9 && cur.size <= rules.spots && minors <= rules.maxMinors && overReserve(cur) === 0,
     solves: onDay.solves,
   };
 }
@@ -341,7 +360,7 @@ export interface CapFitAdviceInput {
   /** First lineup period the advice is for (the plan's target). */
   from: number;
   /** The roster (Active, Reserve and Minors players move; the rest stay). */
-  roster: ReadonlyArray<{ id: string; status: string }>;
+  roster: ReadonlyArray<{ id: string; status: string; slot?: string }>;
   contracts: ContractsFile;
   config: FantraxLeagueConfig;
   /** A player's lineup candidate for a lineup period (nightly values), or null. */
@@ -357,7 +376,7 @@ export interface CapFitAdviceInput {
  * The plan's salary-cap advice (`DailyPlan.capFit`): the fit on season odds
  * (`seasonCandidate`), shown when it gains `CAP_FIT_MIN_GAIN` or makes an
  * illegal roster (over the cap, under the floor, more than the counted
- * spots) legal. Also returns what the fit saw, for the backtest.
+ * spots, more in Reserve than the Active seats leave room for) legal. Also returns what the fit saw, for the backtest.
  */
 export function capFitAdvice(a: CapFitAdviceInput): {
   advice: DailyPlan["capFit"];
@@ -367,14 +386,31 @@ export function capFitAdvice(a: CapFitAdviceInput): {
   days: LineupCandidate[][];
 } {
   const sc = a.config.salaryCap!;
-  const rules: CapFitRules = { cap: a.contracts.cap[0] ?? sc.base, floor: sc.floor ?? 0, spots: sc.countedSpots, maxMinors: a.league.limits.maxMinors };
+  const rules: CapFitRules = {
+    cap: a.contracts.cap[0] ?? sc.base,
+    floor: sc.floor ?? 0,
+    spots: sc.countedSpots,
+    maxMinors: a.league.limits.maxMinors,
+    maxReserve: a.league.limits.maxReserve,
+  };
   // Every lineup day left in the fantasy regular season.
   const firstPlayoff = a.league.playoffs?.firstPeriod ?? Number.POSITIVE_INFINITY;
   const lastRegular = a.league.scoringPeriods.filter((p) => p.number < firstPlayoff).at(-1);
   const regularEnd = lastRegular ? Date.parse(lastRegular.end) : Number.POSITIVE_INFINITY;
   const ahead = a.league.rosterPeriods.filter((p) => p.number >= a.from && Date.parse(p.start) <= regularEnd);
   const movable = a.roster.filter((r) => r.status === "ACTIVE" || r.status === "RESERVE" || r.status === "MINORS");
-  const players = movable.map((r) => ({ id: r.id, status: r.status, hit: a.contracts.players[r.id]?.c[0] ?? a.contracts.min[0] ?? 0 }));
+  // Seat eligibility from the player's Fantrax positions (his current slot
+  // when he has no values row: an Active player sits in a slot he may fill).
+  const eligibleOf = (r: { id: string; status: string; slot?: string }): string[] => {
+    const e = a.values[r.id]?.e;
+    return e ? eligibleSlots(e, a.config) : r.slot ? [r.slot] : [];
+  };
+  const players = movable.map((r) => ({
+    id: r.id,
+    status: r.status,
+    hit: a.contracts.players[r.id]?.c[0] ?? a.contracts.min[0] ?? 0,
+    eligible: eligibleOf(r),
+  }));
   const days = ahead.map((p) =>
     movable
       .map((r) => a.candidate(r.id, p.number))
@@ -398,8 +434,21 @@ export function capFitAdvice(a: CapFitAdviceInput): {
     a.roster.map((r) => (to.has(r.id) ? { ...r, status: to.get(r.id)! } : r)),
     result.usedAfter,
   );
+  const reserveOver = reserveExcess(
+    players.filter((p) => p.status !== "MINORS").map((p) => p.eligible),
+    a.slots,
+    rules.maxReserve ?? Number.POSITIVE_INFINITY,
+  );
   const fix: NonNullable<DailyPlan["capFit"]>["fix"] =
-    shown > rules.cap + 1e-9 ? "cap" : shown < rules.floor - 1e-9 ? "floor" : counted > rules.spots ? "spots" : null;
+    shown > rules.cap + 1e-9
+      ? "cap"
+      : shown < rules.floor - 1e-9
+        ? "floor"
+        : counted > rules.spots
+          ? "spots"
+          : reserveOver > 0
+            ? "reserve"
+            : null;
   const r2 = (x: number, d: number) => Math.round(x * 10 ** d) / 10 ** d;
   const advice =
     result.moves.length && (result.after - result.before >= CAP_FIT_MIN_GAIN || fix !== null)

@@ -1,0 +1,238 @@
+{
+ "note": "Vegas Golden Knights roster as synced 2026-11-20T22:41Z (19 Active, 6 Reserve, 15 Minors, 1 IR; one healthy counted goalie): the cap-fit / Reserve-limit regression (test-cap-fit.ts).",
+ "fetchedAt": "2026-11-20T22:41:29.176Z",
+ "roster": [
+  {
+   "id": "03rfj",
+   "slot": "RW",
+   "status": "RESERVE",
+   "sal": 2.5
+  },
+  {
+   "id": "06gk1",
+   "slot": "G",
+   "status": "MINORS"
+  },
+  {
+   "id": "06hrl",
+   "slot": "C",
+   "status": "MINORS"
+  },
+  {
+   "id": "06sna",
+   "slot": "C",
+   "status": "MINORS"
+  },
+  {
+   "id": "06h8h",
+   "slot": "LW",
+   "status": "ACTIVE",
+   "sal": 1.23
+  },
+  {
+   "id": "06pyo",
+   "slot": "C",
+   "status": "MINORS"
+  },
+  {
+   "id": "072u9",
+   "slot": "C",
+   "status": "MINORS"
+  },
+  {
+   "id": "05ub3",
+   "slot": "D",
+   "status": "ACTIVE",
+   "sal": 0.9
+  },
+  {
+   "id": "0760j",
+   "slot": "LW",
+   "status": "MINORS"
+  },
+  {
+   "id": "05rjd",
+   "slot": "RW",
+   "status": "ACTIVE",
+   "sal": 13.5
+  },
+  {
+   "id": "03eb6",
+   "slot": "G",
+   "status": "ACTIVE",
+   "sal": 1.25
+  },
+  {
+   "id": "015j6",
+   "slot": "D",
+   "status": "ACTIVE",
+   "sal": 3
+  },
+  {
+   "id": "04ln1",
+   "slot": "C",
+   "status": "ACTIVE",
+   "sal": 0.85
+  },
+  {
+   "id": "03as7",
+   "slot": "G",
+   "status": "INJURED_RESERVE",
+   "sal": 8.5
+  },
+  {
+   "id": "06sq9",
+   "slot": "LW",
+   "status": "MINORS"
+  },
+  {
+   "id": "05ylt",
+   "slot": "LW",
+   "status": "ACTIVE",
+   "sal": 7.5
+  },
+  {
+   "id": "04f17",
+   "slot": "LW",
+   "status": "ACTIVE",
+   "sal": 4.28
+  },
+  {
+   "id": "03jvu",
+   "slot": "RW",
+   "status": "ACTIVE",
+   "sal": 12
+  },
+  {
+   "id": "071wp",
+   "slot": "C",
+   "status": "MINORS"
+  },
+  {
+   "id": "06mb4",
+   "slot": "C",
+   "status": "MINORS"
+  },
+  {
+   "id": "04f26",
+   "slot": "LW",
+   "status": "RESERVE",
+   "sal": 2.5
+  },
+  {
+   "id": "06snb",
+   "slot": "RW",
+   "status": "ACTIVE",
+   "sal": 1.49
+  },
+  {
+   "id": "05y37",
+   "slot": "RW",
+   "status": "RESERVE",
+   "sal": 2
+  },
+  {
+   "id": "04ymn",
+   "slot": "D",
+   "status": "ACTIVE",
+   "sal": 9
+  },
+  {
+   "id": "01zt4",
+   "slot": "LW",
+   "status": "RESERVE",
+   "sal": 4
+  },
+  {
+   "id": "05yms",
+   "slot": "D",
+   "status": "ACTIVE",
+   "sal": 1.37
+  },
+  {
+   "id": "0644c",
+   "slot": "LW",
+   "status": "RESERVE",
+   "sal": 1.89
+  },
+  {
+   "id": "04nwz",
+   "slot": "LW",
+   "status": "ACTIVE",
+   "sal": 1.7
+  },
+  {
+   "id": "050rc",
+   "slot": "C",
+   "status": "ACTIVE",
+   "sal": 4.18
+  },
+  {
+   "id": "05ww8",
+   "slot": "C",
+   "status": "ACTIVE",
+   "sal": 1.45
+  },
+  {
+   "id": "06lkz",
+   "slot": "RW",
+   "status": "MINORS"
+  },
+  {
+   "id": "06uz3",
+   "slot": "G",
+   "status": "MINORS"
+  },
+  {
+   "id": "06rqm",
+   "slot": "C",
+   "status": "RESERVE",
+   "sal": 1.47
+  },
+  {
+   "id": "05y7m",
+   "slot": "D",
+   "status": "ACTIVE",
+   "sal": 1.64
+  },
+  {
+   "id": "02azm",
+   "slot": "D",
+   "status": "ACTIVE",
+   "sal": 4.1
+  },
+  {
+   "id": "06cug",
+   "slot": "RW",
+   "status": "MINORS"
+  },
+  {
+   "id": "059e5",
+   "slot": "RW",
+   "status": "ACTIVE",
+   "sal": 3.75
+  },
+  {
+   "id": "06qqe",
+   "slot": "G",
+   "status": "MINORS"
+  },
+  {
+   "id": "03ofm",
+   "slot": "C",
+   "status": "ACTIVE",
+   "sal": 4.13
+  },
+  {
+   "id": "070fq",
+   "slot": "LW",
+   "status": "MINORS"
+  },
+  {
+   "id": "05r8v",
+   "slot": "G",
+   "status": "MINORS",
+   "sal": 0.85
+  }
+ ]
+}
