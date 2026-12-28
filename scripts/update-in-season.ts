@@ -608,6 +608,8 @@ async function main() {
     if (live) updated++;
     const totalGp = Math.round(gp + rosGames);
     const prev = isNew ? undefined : currentById.get(b.id);
+    // An emergency faceoff won by a defenseman is a real event, not a new role.
+    if ((prev ?? b).position === "D" && !b.isGoalie) proj.faceoffWins = live?.stats.faceoffWins ?? 0;
     const { newcomer: _n, ...rest } = b;
     return {
       ...(prev ?? rest),

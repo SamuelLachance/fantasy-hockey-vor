@@ -77,7 +77,7 @@ const summaryRow = (id: number, name: string, pos: string) => {
 };
 const summary = [summaryRow(1, "Regular One", "C"), summaryRow(3, "Hurt Three", "R"), summaryRow(6, "Regular Six", "D"), summaryRow(4, "New Four", "L")];
 const realtime = summary.map((r) => ({ playerId: r.playerId, hits: tot(r.playerId).hits, blockedShots: tot(r.playerId).blocks }));
-const faceoffs = summary.map((r) => ({ playerId: r.playerId, totalFaceoffWins: tot(r.playerId).faceoffWins }));
+const faceoffs = summary.map((r) => ({ playerId: r.playerId, totalFaceoffWins: r.playerId === 6 ? 1 : tot(r.playerId).faceoffWins }));
 const prior = (season: 0 | 1) =>
   [
     [1, 80, 19, 3],
@@ -105,7 +105,7 @@ const responses = (withGames: boolean) => [
   { match: "espn.com/apis/site/v2/sports/hockey/nhl/injuries", body: espn },
 ];
 
-type Out = { id: number; gamesPlayed: number; projection: Record<string, number>; inSeason: { gp: number; teamLeft: number; rosGames: number; newcomer?: true; usage?: { toi: number; toiRatio: number }; injury: { gamesOut: number } | null } };
+type Out = { id: number; gamesPlayed: number; projection: Record<string, number>; inSeason: { stats: Record<string, number>; gp: number; teamLeft: number; rosGames: number; newcomer?: true; usage?: { toi: number; toiRatio: number }; injury: { gamesOut: number } | null } };
 function run(withGames: boolean): Map<number, Out> {
   const dir = mkdtempSync(join(tmpdir(), "in-season-update-"));
   try {
@@ -154,6 +154,8 @@ const ratesOf = (b: P, usage: Usage, gp: number) => {
   const u1 = usageOf(1, true);
   const ros1 = left * gamesShareNow(b1.gamesPlayed / 82, playedFlags(teamGames.get("MTL")!, byPlayer.get(1)!, "MTL"), u1);
   const p1 = out.get(1)!;
+  const defender = out.get(6)!;
+  check("one faceoff win by a defender stays one", defender.inSeason.stats.faceoffWins === 1 && defender.projection.faceoffWins === 1);
   check("regular: ten team games left", p1.inSeason.teamLeft === left, String(p1.inSeason.teamLeft));
   check("regular: remaining games from gamesShareNow", near(p1.inSeason.rosGames, r1(ros1)), `${p1.inSeason.rosGames} vs ${ros1}`);
   const rates1 = ratesOf(b1, u1, 10);
@@ -198,6 +200,8 @@ const ratesOf = (b: P, usage: Usage, gp: number) => {
   const out = run(false);
   const b1 = base[0]!;
   const p1 = out.get(1)!;
+  const defender = out.get(6)!;
+  check("one faceoff win by a defender stays one", defender.inSeason.stats.faceoffWins === 1 && defender.projection.faceoffWins === 1);
   const flat: Usage = { toi: null, pp: null, toiRatio: 1, ppRatio: 1 };
   const ros1 = 10 * updatedGameShare(b1.gamesPlayed / 82, 10, 10, SKATER_SHARE_K);
   const rates1 = ratesOf(b1, flat, 10);

@@ -260,10 +260,11 @@ if (inactiveNameHits.length > 0) {
 const dWithFow = players.filter((p) => {
   if (p.position !== "D" || p.isGoalie) return false;
   const fow = (p.projection as { faceoffWins?: number }).faceoffWins ?? 0;
-  return fow > 0;
+  const actual = (p as { inSeason?: { stats?: { faceoffWins?: number } } }).inSeason?.stats?.faceoffWins ?? 0;
+  return !Number.isInteger(actual) || actual < 0 || fow !== actual;
 }).length;
 if (dWithFow > 0) {
-  errors.push(`${dWithFow} defensemen have FOW > 0`);
+  errors.push(`${dWithFow} defensemen have projected FOW different from their actual wins`);
 }
 
 // Top-3 goalies per team should fit a season; depth chart fillers may add ~4 GP each.
