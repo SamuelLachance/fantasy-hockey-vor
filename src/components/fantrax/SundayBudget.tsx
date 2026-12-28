@@ -8,7 +8,26 @@ import { useFantraxLeague } from "./fantrax-league-context";
 type Week = NonNullable<ReturnType<typeof weekUsage>>;
 type Fields = Partial<Record<"gp" | "gs" | "gpPlan" | "gsPlan", string>>;
 
-export function SundayBudget() {
+export function LeagueReadings() {
+  const { config, bundle, state, nowMs, live } = useFantraxLeague();
+  return <>
+      {bundle && state && nowMs ? (
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-300">
+          {([["Effectif", live?.fetchedAt ?? state.fetchedAt, 24], ["Projections", bundle.values.projectionsAt, 36],
+            ["Calendrier", bundle.schedule.updatedAt, 48]] as const).map(([name, at, hours]) => {
+            const age = nowMs - Date.parse(at);
+            const late = !(age >= 0 && age <= hours * 3600000);
+            return <span key={name} className={late ? "font-medium text-amber-200" : undefined}>
+              {name} · {Number.isFinite(age) ? fmtDateTime(at) : "date inconnue"}{late ? " · à vérifier" : ""}
+            </span>;
+          })}
+        </div>
+      ) : null}
+      {config.features.gamesCaps ? <SundayBudget /> : null}
+  </>;
+}
+
+function SundayBudget() {
   const { bundle, state, nowMs, teamId, live } = useFantraxLeague();
   if (!bundle || !state || !nowMs) return <p role="status">Compteurs indisponibles. Vérifie les plafonds dans Fantrax.</p>;
   const w = weekUsage(bundle.league, state, bundle.values, bundle.schedule, teamId, nowMs);
@@ -48,7 +67,7 @@ function Panel({ week: w, stamp, stale }: { week: Week; stamp: string; stale: bo
         <span>{label} · {used ?? "?"} / {max ?? "?"}</span>
         <div className="mt-1 font-semibold tabular-nums text-white">
           {w.lastDay || (w.locked && (inputs[key] == null || planned == null)) ? "Maximum samedi soir " + (max == null ? "?" : max - 1)
-            : !b ? "Solde inconnu" : b.blocked ? "Plafond atteint"
+            : !b ? (max == null ? "Plafond à confirmer" : "Maximum samedi soir · " + (max - 1)) : b.blocked ? "Plafond atteint"
             : <>{b.safe} utilisables avant dimanche · {b.left} avant le plafond</>}
         </div>
         {!w.lastDay && planned != null && <p>{planned} prévus jusqu’à samedi{b?.cut ? " · " + b.cut + " à retirer" : ""}</p>}
@@ -57,7 +76,7 @@ function Panel({ week: w, stamp, stale }: { week: Week; stamp: string; stale: bo
       {Object.keys(inputs).length > 0 && " Simulation manuelle en cours."}
       {w.locked ? " Les matchs en cours peuvent manquer." : !w.lastDay && w.priorLock ? " Dernière limite avant dimanche le " + fmtDateTime(w.priorLock) + "." : ""}
     </p>
-    <details><summary>Vérifier les chiffres et simuler une décision</summary>
+    <details><summary>{w.fresh ? "Simuler mon alignement" : "Entrer mes compteurs Fantrax"}</summary>
       <p>Reste sous les deux plafonds samedi soir. Une fois un plafond atteint, la journée en cours compte, puis les suivantes sont à risque. Seuls les actifs comptent. Vérifie les cinq places en réserve.</p>
       {!w.lastDay && <p className="mt-2">{stale || !w.usable ? "Effectif ou calendrier à confirmer." : "Estimation prudente à effectif actif constant, y compris les départs incertains."} Compte aussi les matchs en cours qui manquent aux compteurs. Saisis les matchs à venir jusqu’au samedi inclus, sans recompter ceux déjà inscrits.</p>}
       <div className="week-cols">{rows.map(r => <fieldset key={r.key}><legend>{r.label}</legend>

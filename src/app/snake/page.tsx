@@ -1,4 +1,3 @@
-import { RecentTakes } from "@/components/snake/RecentTakes";
 import type { Metadata } from "next";
 import { readFileSync } from "fs";
 import { join } from "path";
@@ -108,7 +107,6 @@ export default function SnakePage() {
       </header>
 
       <div className="mx-auto max-w-6xl space-y-10 px-4 py-8 sm:px-6 lg:px-8">
-        <RecentTakes />
         <SnakeExplorer myFantraxIds={myIds} myTeamName={roster.teamName} boardLeagues={boardLeagues} />
         <div className="border-t border-white/10 pt-10">
           <SnakeMethodology stats={s} builtAt={summary.builtAt} />

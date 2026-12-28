@@ -29,7 +29,7 @@ import { bestFpg, seasonFp } from "../src/lib/fantrax/draft-inputs";
 import { PLAN_KIT } from "../src/lib/fantrax/plan-kit";
 import { leagueVor } from "../src/lib/fantrax/points-vor";
 import type { ContractsFile } from "../src/lib/fantrax/salary-cap";
-import type { PoolSnapshot } from "../src/lib/fantrax/pool";
+import { poolGroups, type PoolSnapshot } from "../src/lib/fantrax/pool";
 import type {
   LeagueSnapshot,
   NhlIdsSnapshot,
@@ -71,6 +71,23 @@ for (const [fid, row] of Object.entries(values.players)) {
   const { record } = valueRecord(league.scoring, { n, t, e, ...(age !== undefined ? { age } : {}) }, proj, profile, CFG);
   players[fid] = record;
 }
+// A prospect can earn his first NHL projection between two Fantrax reads.
+const byPosition = new Map<string, Set<string>>();
+for (const value of Object.values(players)) {
+  const group = poolGroups(value.e, CFG);
+  if (!byPosition.has(group)) byPosition.set(group, new Set());
+  byPosition.get(group)!.add(value.e);
+}
+for (const p of pool.players) {
+  if (players[p.id] || !p.nhl || nhlIds[p.id] !== p.nhl) continue;
+  const projection = board.get(p.nhl);
+  const matching = byPosition.get(p.pos);
+  // Require an exact NHL ID and an unambiguous set of previously observed slots.
+  if (!projection || matching?.size !== 1) continue;
+  const base = { n: p.n, t: p.t, e: [...matching][0]!, age: p.age };
+  const { record } = valueRecord(league.scoring, base, projection, profileById.get(p.nhl), CFG);
+  if (record.src === "proj") players[p.id] = record;
+}
 attachGoalieStartShares(players, (id) => state.icons[id]);
 for (const [fid, row] of Object.entries(players)) {
   if (JSON.stringify(row) !== JSON.stringify(values.players[fid])) changed.push(fid);
@@ -87,14 +104,23 @@ const nextPool: PoolSnapshot = {
   projectionsAt: (dataset as { inSeasonAt?: string }).inSeasonAt ?? dataset.generatedAt,
   players: pool.players.map((rec) => {
     const value = nextValues.players[rec.id];
-    if (rec.src !== "p" || value?.src !== "proj") return rec;
+    if (value?.src !== "proj") return rec;
     return {
       ...rec,
+      src: "p" as const,
+      nl: state.fxpaOk && !(rec.id in state.ros) ? 1 as const : undefined,
       fp: round(seasonFp(value, CFG), 1),
       fpg: round(rec.pos === "G" ? (value.gE ?? 0) : bestFpg(value, CFG), 2),
       gp: value.gp,
     };
   }),
+};
+
+nextPool.counts = {
+  total: nextPool.players.length,
+  projected: nextPool.players.filter(p => p.src === "p").length,
+  prospects: nextPool.players.filter(p => p.src === "e").length,
+  other: nextPool.players.filter(p => p.src === "n").length,
 };
 
 // The same plan inputs as the sync: the league's value model and, for a

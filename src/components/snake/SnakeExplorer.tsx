@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { Users } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
@@ -20,6 +21,7 @@ import { SnakeFilters } from "./SnakeFilters";
 import { SnakePlayerDetail, type BoardLeague } from "./SnakePlayerDetail";
 import { SnakeRankings } from "./SnakeRankings";
 
+const RecentTakes = dynamic(() => import("./RecentTakes").then(m => m.RecentTakes), { ssr: false });
 const PAGE = 40;
 
 type LoadState = "loading" | "ready" | "error";
@@ -284,6 +286,7 @@ export function SnakeExplorer({ myFantraxIds, myTeamName, boardLeagues }: SnakeE
         <KeyFromUrl onKey={onUrlKey} />
       </Suspense>
 
+      {!detailKey && <RecentTakes />}
       <div ref={listTopRef} className="scroll-mt-4">
         {detailKey ? (
           <SnakePlayerDetail
