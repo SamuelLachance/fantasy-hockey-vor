@@ -504,9 +504,9 @@ async function main() {
       throw new Error(`fxpa returned ${Object.keys(caps).length} caps / ${flags.size} player rows`);
     }
     console.log(`fxpa: caps for ${Object.keys(caps).length} teams, ${periodCaps.size} periods, ${flags.size} player rows`);
-  } catch (e) {
+  } catch {
     fxpaOk = false;
-    fxpaError = e instanceof Error ? e.message : String(e);
+    fxpaError = CFG.features.fxpa ? "Unavailable player details" : "Not enabled for this league";
     console.warn(`WARN: fxpa unavailable, degrading (check capsReadAt for available counters): ${fxpaError}`);
   }
   // Prospects' flags (age, Ros%, icons) for the explorer pool only. Optional:

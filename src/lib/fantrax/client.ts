@@ -112,10 +112,14 @@ function parseJson<T>(text: string, what: string): T {
 }
 
 /** fxea "Unable to find method" comes back as 200 + `{ error }`. */
-function assertNoFxeaError(body: unknown, method: string): void {
+function assertNoFxeaError(body: unknown, method: string, keyed = false): void {
   if (body && typeof body === "object" && !Array.isArray(body) && "error" in body) {
     const problem = body.error as { message?: string; code?: string } | null;
     const code = typeof problem?.code === "string" ? problem.code : undefined;
+    if (keyed) {
+      const safe = code && ["WARNING", "ERROR", "NOT_AUTHORIZED", "ACCESS_DENIED", "INVALID_API_KEY"].includes(code) ? code : "ERROR";
+      throw new FantraxApiError(`fxea ${method}: ${safe}, check league key and parameters`, safe);
+    }
     const reason = typeof problem?.message === "string" ? problem.message : String(body.error);
     throw new FantraxApiError(`fxea ${method}: ${reason.slice(0, 240)}`, code);
   }
@@ -155,10 +159,19 @@ export async function fxeaPost<T>(
   opts: FantraxRequestOptions = {},
 ): Promise<T> {
   if (typeof window !== "undefined") throw new FantraxApiError("Fantrax requires server-side synchronization");
+  // Fantrax reads leagueId from the query even on authenticated JSON POSTs.
+  // Only routing parameters are allowed here. Never log or redirect the key.
+  if (!/^[a-zA-Z]+$/.test(method)) throw new FantraxApiError("Invalid Fantrax method");
+  const url = new URL(method, FXEA_BASE);
+  for (const name of ["leagueId", "period", "sport"] as const) {
+    const v = body[name];
+    if (typeof v === "string" || typeof v === "number") url.searchParams.set(name, String(v));
+  }
   const text = await requestText(
-    `${FXEA_BASE}${method}`,
+    url.toString(),
     {
       method: "POST",
+      redirect: "error",
       credentials: "omit",
       headers: headers(opts, "application/json"),
       body: JSON.stringify(opts.apiKey ? { ...body, apiKey: opts.apiKey } : body),
@@ -166,7 +179,7 @@ export async function fxeaPost<T>(
     opts,
   );
   const parsed = parseJson<T>(text, method);
-  assertNoFxeaError(parsed, method);
+  assertNoFxeaError(parsed, method, !!opts.apiKey);
   return parsed;
 }
 

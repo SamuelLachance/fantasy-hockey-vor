@@ -51,6 +51,8 @@ const opts = { minIntervalMs: GAP, retries: 1 };
   let checked = false;
   globalThis.fetch = (async (url, init) => {
     assert(!String(url).includes(apiKey), "secret absent from URL");
+    assert(new URL(String(url)).searchParams.get("leagueId") === "x", "league routing parameter in query");
+    assert(init?.redirect === "error", "no forwarding credentials");
     const payload = JSON.parse(String(init?.body));
     assert(init?.method === "POST" && payload.leagueId === "x" && payload.apiKey === apiKey, "server-side JSON auth");
     checked = true;
@@ -61,6 +63,13 @@ const opts = { minIntervalMs: GAP, retries: 1 };
     assert(false, "HTTP failure reported");
   } catch (e) {
     assert(checked && !String(e).includes(apiKey), "no key in logged failure");
+  }
+  globalThis.fetch = async () => Response.json({ error: { code: "WARNING", message: apiKey + " upstream content" } });
+  try {
+    await fxeaGet("getLeagueInfo", { leagueId: "x" }, { ...opts, apiKey });
+    assert(false, "JSON error reported");
+  } catch (e) {
+    assert(String(e).includes("WARNING") && !String(e).includes(apiKey) && !String(e).includes("upstream content"), "safe application error");
   }
   if (failed) process.exit(1);
   console.log(`OK: fantrax throttle (7 requests, smallest gap ${min.toFixed(1)} ms of ${GAP})`);
