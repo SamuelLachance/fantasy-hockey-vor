@@ -1,5 +1,6 @@
 "use client";
 
+import { RecentTakes } from "@/components/snake/RecentTakes";
 import Link from "next/link";
 import { ArrowLeft, ListOrdered } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -216,6 +217,7 @@ export function SnakePlayerDetail({
         ) : null}
       </header>
 
+      <RecentTakes playerKey={playerKey} />
       <SnakeSynthesisCard row={row} />
       <SnakeDisclaimerShort inPage />
 

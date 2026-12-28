@@ -129,7 +129,7 @@ const POOL_MIN_ROS = 1;
 const POOL_MAX_ADP = 290;
 
 /** Public Fantrax calls only, at least 1.1 s apart (the client's MIN_INTERVAL_MS). */
-const req = { userAgent: SYNC_USER_AGENT };
+const req = { userAgent: SYNC_USER_AGENT, apiKey: process.env.FANTRAX_API_KEY?.trim() };
 const LEAGUE = CFG.leagueId;
 
 function readJson<T>(path: string): T | null {
@@ -195,12 +195,13 @@ function parseCaps(data: FxpaTeamRosterInfoData | null): CapUsage | null {
   const gs = find("(GS)");
   const gp = find("(GP)");
   if (!gs || !gp) return null;
-  return {
-    gp: Number(gp.total) || 0,
-    gpMax: Number(gp.max) || 0,
-    gs: Number(gs.total) || 0,
-    gsMax: Number(gs.max) || 0,
+  const count = (raw: unknown) => {
+    if (typeof raw !== "string" && typeof raw !== "number") return NaN;
+    return String(raw).trim() ? Number(raw) : NaN;
   };
+  const result = { gp: count(gp.total), gpMax: count(gp.max), gs: count(gs.total), gsMax: count(gs.max) };
+  if (!Object.values(result).every(n => Number.isInteger(n) && n >= 0) || !result.gpMax || !result.gsMax) return null;
+  return result;
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -353,6 +354,18 @@ async function main() {
   const nowIso = new Date(now).toISOString();
   console.log(`league:sync ${CFG.slug} (${LEAGUE}) team ${TEAM_ID} @ ${nowIso}`);
 
+  if (args.includes("--schedule-only")) {
+    const league = readJson<LeagueSnapshot>(PATHS.league);
+    if (!league || league.leagueId !== LEAGUE) throw new Error("Missing league calendar");
+    const schedule = await syncSchedule(league.startDate, now);
+    const previous = readJson<ScheduleSnapshot>(PATHS.schedule);
+    if (!previous?.games.length || schedule.games.length !== previous.games.length) throw new Error("Incomplete NHL calendar");
+    writeFileAtomic(PATHS.schedule, JSON.stringify(schedule) + "\n");
+    console.log("Updated NHL schedule independently of league access");
+    return;
+  }
+  if (!req.apiKey) throw new Error("Fantrax requires an API key. Set FANTRAX_API_KEY for this league sync.");
+
   // ---- fxea (fatal on failure: keep the committed snapshot)
   const info = await fxeaGet<FxeaLeagueInfo>("getLeagueInfo", { leagueId: LEAGUE }, req);
   const rosterPeriods = toIsoPeriods(info.rosterPeriods);
@@ -375,6 +388,9 @@ async function main() {
     () => [] as FxeaStandingsRow[],
   );
   const draft = await fxeaGet<FxeaDraftResults>("getDraftResults", { leagueId: LEAGUE }, req).catch(() => null);
+  const pickData = await fxeaGet<Pick<StateSnapshot, "futureDraftPicks">>("getDraftPicks", { leagueId: LEAGUE }, req).catch(() => null);
+  const futureDraftPicks = pickData?.futureDraftPicks?.map(({ currentOwnerTeamId, originalOwnerTeamId, round, year }) =>
+    ({ currentOwnerTeamId, originalOwnerTeamId, round, year }));
   const playerIds = await fxeaGet<FxeaPlayerIds>("getPlayerIds", { sport: "NHL" }, req);
   const adpRows = await fxeaPost<FxeaAdpRow[]>(
     "getAdp",
@@ -399,6 +415,7 @@ async function main() {
   let fxpaOk = true;
   let fxpaError: string | undefined;
   const caps: Record<string, CapUsage> = {};
+  let capsReadAt: string | undefined;
   const periodCaps = new Map<number, CapUsage>();
   let claims: Record<string, number> | null = null;
   const claimsSince = claimWeekStart(now, CFG.cadence.claimWeekStartsOn ?? 1);
@@ -428,18 +445,32 @@ async function main() {
           ]
         : []),
     ];
-    const r1 = batch1.length > 0 ? await fxpaPost(batch1, req) : [];
+    const r1 = batch1.length > 0 ? await fxpaPost(batch1, req).catch((e: unknown) => {
+      // Keep the team counter independent of bulk history and other teams.
+      console.warn("::warning::Bulk counters unavailable, requesting only the default team", String(e));
+      return [];
+    }) : [];
     capTeams.forEach((t, i) => {
       const c = parseCaps(r1[i] as FxpaTeamRosterInfoData | null);
       if (c) caps[t] = c;
     });
+    if (CFG.features.gamesCaps && !caps[TEAM_ID]) {
+      try {
+        const [one] = await fxpaPost([rosterMsg(TEAM_ID, sp.number)], req);
+        const cap = parseCaps(one as FxpaTeamRosterInfoData | null);
+        if (cap) caps[TEAM_ID] = cap;
+      } catch {
+        console.warn("::warning::Team counters unavailable. Manual verification needed.");
+      }
+    }
+    if (Object.keys(caps).length > 0) capsReadAt = nowIso;
     const mine = caps[TEAM_ID];
     if (mine) periodCaps.set(sp.number, mine);
     capPeriods.forEach((p, i) => {
       const c = parseCaps(r1[capTeams.length + i] as FxpaTeamRosterInfoData | null);
       if (c) periodCaps.set(p, c);
     });
-    if (wantClaims) {
+    if (wantClaims && r1.length === batch1.length) {
       claims = countClaims(r1[r1.length - 1] as FxpaTransactionHistoryData | null, claimsSince);
     }
 
@@ -468,14 +499,15 @@ async function main() {
     r2.forEach((d, i) => {
       for (const [id, row] of parsePlayerStats(d as FxpaPlayerStatsData | null, i < 2)) flags.set(id, row);
     });
-    if ((CFG.features.gamesCaps && Object.keys(caps).length === 0) || flags.size === 0) {
+    if (CFG.features.gamesCaps && !caps[TEAM_ID]) console.warn("::warning::No team counters. Sunday margin requires manual entry.");
+    if (flags.size === 0) {
       throw new Error(`fxpa returned ${Object.keys(caps).length} caps / ${flags.size} player rows`);
     }
     console.log(`fxpa: caps for ${Object.keys(caps).length} teams, ${periodCaps.size} periods, ${flags.size} player rows`);
   } catch (e) {
     fxpaOk = false;
     fxpaError = e instanceof Error ? e.message : String(e);
-    console.warn(`WARN: fxpa unavailable, degrading (no caps / icons / Ros%): ${fxpaError}`);
+    console.warn(`WARN: fxpa unavailable, degrading (check capsReadAt for available counters): ${fxpaError}`);
   }
   // Prospects' flags (age, Ros%, icons) for the explorer pool only. Optional:
   // without them the pool still lists every prospect, with fewer details.
@@ -641,7 +673,7 @@ async function main() {
   const values: ValuesSnapshot = {
     fetchedAt: nowIso,
     season: dataset.season,
-    projectionsAt: dataset.generatedAt,
+    projectionsAt: (dataset as { inSeasonAt?: string }).inSeasonAt ?? dataset.generatedAt,
     players: Object.fromEntries(Object.entries(players).sort((a, b) => a[0].localeCompare(b[0]))),
   };
 
@@ -663,9 +695,11 @@ async function main() {
   const state: StateSnapshot = {
     fetchedAt: nowIso,
     fxpaOk,
+    ...(capsReadAt ? { capsReadAt } : {}),
     ...(fxpaError ? { fxpaError } : {}),
     rosterPeriod: target.number,
     scoringPeriod: sp.number,
+    futureDraftPicks,
     rosters: stateRosters,
     waivers: Object.entries(info.playerInfo)
       .filter(([, p]) => p.status === "WW")
@@ -711,7 +745,7 @@ async function main() {
   const pool = buildPool({
     fetchedAt: nowIso,
     season: dataset.season,
-    projectionsAt: dataset.generatedAt,
+    projectionsAt: (dataset as { inSeasonAt?: string }).inSeasonAt ?? dataset.generatedAt,
     leaguePlayers: info.playerInfo,
     identity: Object.fromEntries(fxPool.map((f) => [f.fantraxId, { name: f.name, team: f.team }])),
     rosters: stateRosters,
@@ -758,7 +792,12 @@ async function main() {
   };
 
   // ---- schedule
-  const schedule = await syncSchedule(info.startDate, now);
+  const schedule = await syncSchedule(info.startDate, now).catch((error: unknown) => {
+    const previous = readJson<ScheduleSnapshot>(PATHS.schedule);
+    if (previous?.season !== CFG.nhlSeasonId || !previous.games.length) throw error;
+    console.warn("::warning::Schedule unavailable, preserving its original date and continuing roster sync");
+    return previous;
+  });
   console.log(`schedule: ${schedule.games.length} regular-season games (full rebuild ${schedule.fetchedAt})`);
 
   // ---- Slapshot profile: dynasty values and contracts before the plan
@@ -867,6 +906,7 @@ async function main() {
 }
 
 main().catch((e) => {
-  console.error(`FAIL: league:sync — ${e instanceof Error ? e.message : String(e)}`);
+  const reason = e instanceof Error ? e.message : String(e);
+  console.error("FAIL: league:sync — " + (req.apiKey ? reason.replaceAll(req.apiKey, "[redacted]") : reason));
   process.exit(1);
 });

@@ -7,7 +7,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { fmtMoney } from "@/lib/fantrax/money";
 import { leaguePlayerPath, leagueTabPath, snakePath } from "@/lib/leagues/routes";
 import { ageOn, cardShardFile, type CardFile, type FantraxCardPart, type LtlCardPart, type PlayerCardData } from "@/lib/player-card";
-import { withBasePath } from "@/lib/site";
+import { withBasePath, withBuildVersion } from "@/lib/site";
 
 interface LeagueInfo {
   slug: string;
@@ -323,7 +323,7 @@ export function PlayerCardView({ leagues }: { leagues: LeagueInfo[] }) {
       let nhl = idParam && /^\d{6,8}$/.test(idParam) ? Number(idParam) : null;
       if (!nhl && fx && ligue && /^[a-z0-9-]{2,40}$/.test(ligue)) {
         const key = ligue === "captains-dynasty" ? "captains" : ligue;
-        const idx = (await fetch(withBasePath(`/joueurs/fx-${key}.json`)).then((r) => (r.ok ? r.json() : {}))) as Record<string, [number, string]>;
+        const idx = (await fetch(withBuildVersion(withBasePath(`/joueurs/fx-${key}.json`))).then((r) => (r.ok ? r.json() : {}))) as Record<string, [number, string]>;
         const hit = idx[fx];
         if (hit && hit[0]) nhl = hit[0];
         else if (hit) {
@@ -338,7 +338,7 @@ export function PlayerCardView({ leagues }: { leagues: LeagueInfo[] }) {
         if (!cancelled) setState("missing");
         return;
       }
-      const file = (await fetch(withBasePath(`/${cardShardFile(nhl)}`)).then((r) => {
+      const file = (await fetch(withBuildVersion(withBasePath(`/${cardShardFile(nhl)}`))).then((r) => {
         if (!r.ok) throw new Error(String(r.status));
         return r.json();
       })) as CardFile;

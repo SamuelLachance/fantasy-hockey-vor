@@ -386,32 +386,39 @@ export function FantraxLeagueProvider({
   const draftOpen = !!plan?.draft;
   const draftRunning = plan?.draft?.state === "running";
   useEffect(() => {
-    if (!draftOpen || livePeriod === null) return;
+    if (livePeriod === null) return;
+    // Off-draft rosters still change on game days. Reuse the existing throttled read.
+    let cancelled = false;
+    let attempted = Date.now();
     const poll = () => {
-      if (liveInFlight.current) return;
+      if (cancelled || liveInFlight.current) return;
       if (document.visibilityState !== "visible" && !draftRunning) return;
       liveInFlight.current = true;
+      attempted = Date.now();
       liveRead.current = fetchLiveOverlay(livePeriod, { force: true, config, prev: liveRef.current })
         .then(
           (o) => {
+            if (cancelled) return;
             setLive(o);
             setLiveState("ready");
           },
-          () => setLiveState("error"),
+          () => { if (!cancelled) setLiveState("error"); },
         )
         .finally(() => {
           liveInFlight.current = false;
         });
     };
-    const id = window.setInterval(poll, draftPollMs(config) || LIVE_DRAFT_POLL_MS);
+    const id = window.setInterval(poll, draftOpen ? (draftPollMs(config) || LIVE_DRAFT_POLL_MS) : 15 * 60_000);
     const onVisible = () => {
       if (document.visibilityState !== "visible") return;
+      if (!draftOpen && Date.now() - attempted < 60_000) return;
       const last = liveRef.current ? Date.parse(liveRef.current.fetchedAt) : 0;
       if (!(Date.now() - last < VISIBLE_REFRESH_AFTER_MS)) poll();
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       window.clearInterval(id);
+      cancelled = true;
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [draftOpen, draftRunning, livePeriod, config]);

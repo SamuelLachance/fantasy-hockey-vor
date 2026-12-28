@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { ReleaseWatch } from "@/components/site/ReleaseWatch";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { SiteHeader } from "@/components/site/SiteHeader";
 import { SITE_BRAND, SITE_SHORT_NAME, SITE_URL } from "@/lib/site";
@@ -72,6 +73,7 @@ export default function RootLayout({
           Aller au contenu
         </a>
         <SiteHeader />
+        <ReleaseWatch />
         {/* The only <main> of every page: pages render <div>/<section>. */}
         <main id="contenu" tabIndex={-1} className="flex-1 focus:outline-none">
           {children}

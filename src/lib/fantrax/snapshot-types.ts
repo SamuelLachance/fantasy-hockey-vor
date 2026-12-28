@@ -74,12 +74,15 @@ export interface CapUsage {
 /** public/fantrax/state.json — changes daily. */
 export interface StateSnapshot {
   fetchedAt: string;
-  /** False when the unauthenticated fxpa batch failed: no caps, icons, Ros%. */
+  /** Set only on a validated cap response. Player flags are read separately. */
+  capsReadAt?: string;
+  /** False on a failed full batch. Individual counters can still be valid. */
   fxpaOk: boolean;
   fxpaError?: string;
   /** Lineup period the rosters were read for. */
   rosterPeriod: number;
   scoringPeriod: number;
+  futureDraftPicks?: Array<{ currentOwnerTeamId: string; originalOwnerTeamId: string; round: number; year: number }>;
   rosters: Record<string, RosterEntry[]>;
   /** Unrostered players on waivers (everyone else unrostered is a free agent). */
   waivers: string[];

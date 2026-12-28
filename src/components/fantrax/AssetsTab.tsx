@@ -14,7 +14,6 @@ import {
   type PickInput,
   type TeamAssets,
 } from "@/lib/dynasty/asset-score";
-import { fxeaGet } from "@/lib/fantrax/client";
 import { fantraxPublicFile } from "@/lib/fantrax/config";
 import { fetchSnapshotFile } from "@/lib/fantrax/snapshot-fetch";
 import { PlayerCardLink } from "@/components/player-card/PlayerCardLink";
@@ -87,7 +86,10 @@ export function AssetsTab() {
       (f) => !cancelled && setRecords(f.players),
       () => !cancelled && setErr(true),
     );
-    fxeaGet<FxeaPicks>("getDraftPicks", { leagueId: config.leagueId }, { retries: 2, timeoutMs: 8_000 }).then(
+    fetchSnapshotFile<FxeaPicks>(fantraxPublicFile(config, "state.json")).then(data => {
+      if (!Array.isArray(data.futureDraftPicks)) throw new Error("Picks unavailable");
+      return data;
+    }).then(
       (j) => {
         if (cancelled) return;
         setPicks(

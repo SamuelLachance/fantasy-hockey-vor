@@ -1,9 +1,6 @@
 /**
- * Read-only Fantrax HTTP helpers. The tool never logs in and never writes:
- * every call here is an unauthenticated GET/POST read.
- *
- * - `fxeaGet` / `fxeaPost` are browser-safe (`credentials: "omit"` — the
- *   `*` CORS origin is rejected together with credentials).
+ * Read-only Fantrax helpers. Authenticated reads only run during server sync.
+ * Keys travel in POST bodies and never in logged URLs or the static build.
  * - `fxpaPost` is for build-time scripts only: fxpa sends no CORS header.
  *
  * All requests share one throttle (>= 1.1 s apart) and mirror the retry shape
@@ -19,6 +16,8 @@ export const FXPA_URL = "https://www.fantrax.com/fxpa/req";
 export interface FantraxRequestOptions {
   /** Node only; browsers drop the header. */
   userAgent?: string;
+  /** Server-side fxea only. Never sent to fxpa. */
+  apiKey?: string;
   retries?: number;
   timeoutMs?: number;
   /** Minimum gap between any two Fantrax requests. */
@@ -115,9 +114,10 @@ function parseJson<T>(text: string, what: string): T {
 /** fxea "Unable to find method" comes back as 200 + `{ error }`. */
 function assertNoFxeaError(body: unknown, method: string): void {
   if (body && typeof body === "object" && !Array.isArray(body) && "error" in body) {
-    throw new FantraxApiError(
-      `fxea ${method}: ${String((body as { error: unknown }).error)}`,
-    );
+    const problem = body.error as { message?: string; code?: string } | null;
+    const code = typeof problem?.code === "string" ? problem.code : undefined;
+    const reason = typeof problem?.message === "string" ? problem.message : String(body.error);
+    throw new FantraxApiError(`fxea ${method}: ${reason.slice(0, 240)}`, code);
   }
 }
 
@@ -126,6 +126,8 @@ export async function fxeaGet<T>(
   params: Record<string, string | number>,
   opts: FantraxRequestOptions = {},
 ): Promise<T> {
+  if (typeof window !== "undefined") throw new FantraxApiError("Fantrax requires server-side synchronization");
+  if (opts.apiKey) return fxeaPost<T>(method, params, opts);
   const qs = new URLSearchParams(
     Object.entries(params).map(([k, v]) => [k, String(v)]),
   ).toString();
@@ -152,13 +154,14 @@ export async function fxeaPost<T>(
   body: Record<string, unknown>,
   opts: FantraxRequestOptions = {},
 ): Promise<T> {
+  if (typeof window !== "undefined") throw new FantraxApiError("Fantrax requires server-side synchronization");
   const text = await requestText(
     `${FXEA_BASE}${method}`,
     {
       method: "POST",
       credentials: "omit",
       headers: headers(opts, "application/json"),
-      body: JSON.stringify(body),
+      body: JSON.stringify(opts.apiKey ? { ...body, apiKey: opts.apiKey } : body),
     },
     opts,
   );

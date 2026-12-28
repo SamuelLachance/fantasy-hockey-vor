@@ -74,7 +74,8 @@ import {
   SKATER_SHARE_K,
   updatedGameShare,
 } from "../src/lib/in-season";
-import { NEWCOMER_USAGE_K, newcomerRates, newcomerShare } from "../src/lib/inseason/newcomer";
+import type { PlayerProfile } from "../src/lib/profile-types";
+import { NEWCOMER_USAGE_K, newcomerRates, newcomerShare, youngRegularShare } from "../src/lib/inseason/newcomer";
 import { gamesShareNow, restOfSeasonRates, USAGE_STATS, usageNow, type Usage, type UsageStat } from "../src/lib/inseason/skater";
 import { gamesFromRows, priorUsageOf, playedFlags, trimCurrentAbsence } from "../src/lib/inseason/live";
 import { fetchAllStatsRest } from "../src/lib/nhl-stats-rest";
@@ -122,7 +123,7 @@ async function getJson<T>(url: string): Promise<T> {
     let res: Response | null = null;
     let err: unknown = null;
     try {
-      res = await fetch(url, { headers: { "User-Agent": UA, Accept: "application/json" } });
+      res = await fetch(url, { signal: AbortSignal.timeout(25_000), headers: { "User-Agent": UA, Accept: "application/json" } });
     } catch (e) {
       err = e;
     }
@@ -133,7 +134,11 @@ async function getJson<T>(url: string): Promise<T> {
       continue;
     }
     if (!res) throw err;
-    if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+    if (!res.ok) {
+      const detail = await res.json().catch(() => null) as { message?: unknown } | null;
+      const reason = typeof detail?.message === "string" ? detail.message.slice(0, 100) : "";
+      throw new Error(`${url}: HTTP ${res.status} ${reason}`);
+    }
     const out = (await res.json()) as T;
     await sleep(1100);
     return out;
@@ -207,15 +212,26 @@ async function main() {
   }
   const base = JSON.parse(readFileSync(BASELINE, "utf8")) as { players: Player[]; [k: string]: unknown };
   const current = JSON.parse(readFileSync(PLAYERS, "utf8")) as { players: Player[]; [k: string]: unknown };
+  const profileFile = join(root, "src", "data", "player-profiles.json");
+  const profiles = new Map<number, PlayerProfile>();
+  if (existsSync(profileFile)) {
+    const rows = JSON.parse(readFileSync(profileFile, "utf8")).profiles as PlayerProfile[];
+    for (const row of rows) profiles.set(row.id, row);
+  }
   const currentById = new Map(current.players.map((p) => [p.id, p]));
 
   // ---- this season's stats to date
-  const q = `cayenneExp=seasonId=${SEASON_ID}%20and%20gameTypeId=2`;
+  // NHL requires inclusive ranges, with operands in the report’s canonical order.
+  const seasonQuery = (id: string | number) => `isAggregate=false&isGame=false&cayenneExp=${encodeURIComponent(`gameTypeId=2 and seasonId<=${id} and seasonId>=${id}`)}`;
+  const q = seasonQuery(SEASON_ID);
   const summary = (await statsRest(`https://api.nhle.com/stats/rest/en/skater/summary?${q}`)).data;
   const realtime = (await statsRest(`https://api.nhle.com/stats/rest/en/skater/realtime?${q}`)).data;
   const faceoffs = (await statsRest(`https://api.nhle.com/stats/rest/en/skater/faceoffwins?${q}`).catch(() => ({ data: [] as Row[] }))).data;
   const goalies = (await statsRest(`https://api.nhle.com/stats/rest/en/goalie/summary?${q}`)).data;
   console.log(`stats to date: ${summary.length} skaters (${realtime.length} realtime, ${faceoffs.length} faceoffs), ${goalies.length} goalies`);
+  if (!REPLAY && (summary.length < 300 || realtime.length < summary.length * 0.9 || goalies.length < 32)) {
+    throw new Error("Incomplete current-season report. Refusing to replace the previous totals.");
+  }
   const rt = new Map(realtime.map((r) => [Number(r.playerId), r]));
   const fo = new Map(faceoffs.map((r) => [Number(r.playerId), r]));
   const sk = new Map<number, Live>();
@@ -273,7 +289,8 @@ async function main() {
   // down to one day, whose short page was then kept as is: a read is now
   // complete or it throws (fetchAllStatsRest).
   const gameRows = async (from: Date, to: Date): Promise<Row[]> => {
-    const exp = encodeURIComponent(`seasonId=${SEASON_ID} and gameTypeId=2 and gameDate>="${isoDay(from)}" and gameDate<"${isoDay(to)}"`);
+    const last = isoDay(new Date(to.getTime() - 86400000));
+    const exp = encodeURIComponent(`gameDate<="${last} 23:59:59" and gameDate>="${isoDay(from)}" and gameTypeId=2`);
     return (await statsRest(`https://api.nhle.com/stats/rest/en/skater/timeonice?isAggregate=false&isGame=true&cayenneExp=${exp}`)).data;
   };
   /** The fields of a game row the update reads (all the cache keeps). */
@@ -314,7 +331,7 @@ async function main() {
       const name = `toi-season-${season}.json`;
       let rows = readCache<Row[]>(name);
       if (!Array.isArray(rows)) {
-        rows = (await statsRest(`https://api.nhle.com/stats/rest/en/skater/timeonice?cayenneExp=seasonId=${season}%20and%20gameTypeId=2`)).data;
+        rows = (await statsRest(`https://api.nhle.com/stats/rest/en/skater/timeonice?${seasonQuery(season)}`)).data;
         writeCache(name, rows.map((r) => ({ playerId: r.playerId, gamesPlayed: r.gamesPlayed, timeOnIce: r.timeOnIce, ppTimeOnIce: r.ppTimeOnIce })));
       }
       for (const r of rows) {
@@ -360,6 +377,15 @@ async function main() {
     const started = dates.filter((t) => t <= nowMs).length;
     return Math.min(started, teamPlayed.get(team) ?? 0);
   };
+  // A successful response can still contain an old standings snapshot.
+  // Allow for postponed games, a team without an ironman and late reporting.
+  if (!REPLAY) {
+    const behind = [...teamSchedule].filter(([team, dates]) => {
+      const settled = dates.filter(t => t < nowMs - 36 * 3600000).length;
+      return settled - played(team) >= 2;
+    });
+    if (behind.length >= 8) throw new Error("Season totals lag the schedule for " + behind.length + " clubs.");
+  }
   /** Dates of the team's games still to play. */
   const upcomingOf = (team: string) => (teamSchedule.get(team) ?? []).slice(played(team));
   /** Team games played since a date (inclusive), among those counted played. */
@@ -495,7 +521,7 @@ async function main() {
     // in a row since (not reported hurt: sent down, scratched). Goalies, and
     // everyone when the game-by-game report is missing: the season totals.
     const teamIds = statsTeamGames.get(team);
-    const share = isNew
+    let share = isNew
       ? b.isGoalie
         ? updatedGameShare(NEWCOMER_GOALIE.share, gp, teamGames, NEWCOMER_SHARE_K)
         : updatedGameShare(usageByPlayer.has(b.id) ? b.gamesPlayed / SEASON_GAMES : NEWCOMER_SHARE_PRIOR, gp, teamGames, NEWCOMER_SHARE_K)
@@ -506,6 +532,15 @@ async function main() {
             usageOf(b.id, true),
           )
         : updatedGameShare(b.gamesPlayed / SEASON_GAMES, gp, teamGames, b.isGoalie ? GOALIE_SHARE_K : SKATER_SHARE_K);
+    const profile = profiles.get(b.id);
+    const mine = usageByPlayer.get(b.id);
+    if (profile && injByName.size > 0 && !b.isGoalie && !inj && live?.oneTeam && teamIds?.length && mine?.length === gp && teamIds.length >= played(team)) {
+      const flags = playedFlags(teamIds, mine, team);
+      const priorGp = profile.teamHistory.reduce((n, h) => n + (h.seasonId < Number(SEASON_ID) ? h.gamesPlayed : 0), 0);
+      if (flags.filter(Boolean).length === gp) {
+        share = youngRegularShare(share, live.position === "D" ? "D" : "F", flags, usageOf(b.id, false), profile.bio.ageAtSeasonStart, priorGp);
+      }
+    }
     plan.set(b.id, { team, left, inj, gamesOut, share, ros: Math.max(0, left - gamesOut) * share });
   }
   // A team still dresses a goalie every game: the starts a hurt goalie
@@ -603,5 +638,9 @@ async function main() {
 
 main().catch((err) => {
   console.error(err);
+  if (process.env.GITHUB_ACTIONS) {
+    const message = String(err).replace(/https?:\/\/\S+/g, "[source]").replace(/[\r\n%]/g, " ").slice(0, 180);
+    console.error(`::warning title=NHL refresh::${message}`);
+  }
   process.exit(1);
 });

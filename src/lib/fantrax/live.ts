@@ -22,6 +22,8 @@ export interface RecentPick {
 }
 
 export interface LiveOverlay {
+  /** Validated snapshot served by the static site, including independently dated counters. */
+  published?: StateSnapshot;
   /** When the browser (or CLI) read fxea, ISO. */
   fetchedAt: string;
   /** Lineup period the rosters were read for. */
@@ -144,6 +146,7 @@ export function pickOnTheClock(draft: DraftState | null | undefined): DraftState
  */
 export function withLiveOverlay(state: StateSnapshot, live: LiveOverlay | null): StateSnapshot {
   if (!live) return state;
+  if (live.published) return Date.parse(live.published.fetchedAt) > Date.parse(state.fetchedAt) ? live.published : state;
   const hasRosters = Object.keys(live.rosters).length > 0;
   return {
     ...state,

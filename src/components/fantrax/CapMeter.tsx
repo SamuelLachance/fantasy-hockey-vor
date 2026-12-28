@@ -1,4 +1,4 @@
-import { CircleCheck, Gauge, TriangleAlert } from "lucide-react";
+import { Gauge, TriangleAlert } from "lucide-react";
 import type { DailyPlan } from "@/lib/fantrax/daily-plan";
 import { fmtNum, fmtPct, fmtShortCalendarDate, fmtSigned, plural } from "@/lib/fantrax/league-copy";
 import { LeagueCard } from "./LeagueCard";
@@ -85,27 +85,17 @@ export function CapMeter({ plan }: { plan: DailyPlan }) {
             binds={cap.gsBinds}
             known={cap.known}
           />
-          {cap.gpBinds || cap.gsBinds ? (
+          {cap.known && (cap.gpBinds || cap.gsBinds) ? (
             <p className="flex gap-2 rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-100">
               <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
               <span>
                 {
-                  "Un plafond sera atteint avant le dernier jour à ce rythme. Dès qu'il l'est au début d'une journée, toute l'équipe cesse de marquer jusqu'à la fin de la période : gardez des joueurs sur le banc les derniers jours."
+                  "Un plafond risque d’être atteint avant dimanche. Consulte la marge et confirme les compteurs avant le verrouillage."
                 }
               </span>
             </p>
-          ) : (
-            <p className="flex gap-2 text-sm text-emerald-200">
-              <CircleCheck className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>
-                {(cap.gpMax !== null && cap.projectedGp >= cap.gpMax) ||
-                (cap.gsMax !== null && cap.projectedGs >= cap.gsMax)
-                  ? "Un plafond ne serait franchi que le dernier jour : sans conséquence, cette journée compte au complet."
-                  : "Les plafonds ne seront pas atteints à ce rythme."}
-              </span>
-            </p>
-          )}
-          {cap.bench ? (
+          ) : null}
+          {cap.known && cap.bench ? (
             <p className="rounded-lg bg-cyan-500/10 px-3 py-2 text-sm text-cyan-50">
               {`Plan de banc pour ce soir : laissez sur le banc ${[
                 cap.bench.skater !== null ? `les patineurs sous ${fmtNum(cap.bench.skater)} pts par match` : null,

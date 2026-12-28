@@ -299,6 +299,7 @@ export function legalitySummary(
     illegal: boolean;
     /** Legal once tonight's proposed lineup moves are made. */
     resolved?: boolean;
+    irUnverified?: boolean;
     need: number;
     minTotal: number;
     counts: { active: number; reserve: number; ir: number; minors: number; counted: number };
@@ -310,7 +311,7 @@ export function legalitySummary(
   const c = l.counts;
   const counted =
     l.minTotal > 0
-      ? `${c.counted}/${l.minTotal}`
+      ? l.need > 0 ? `${c.counted}/${l.minTotal}` : `${c.counted} (minimum ${l.minTotal})`
       : limits?.maxTotal !== undefined
         ? `${c.counted}/${limits.maxActive + limits.maxReserve}`
         : `${c.counted}`;
@@ -323,6 +324,7 @@ export function legalitySummary(
   if (l.need > 0) {
     return `Alignement illégal : ${base}. Il en manque ${l.need} — sinon l'équipe ne marque aucun point.`;
   }
+  if (l.irUnverified && (!l.illegal || l.resolved)) return `Admissibilité des blessés à vérifier dans Fantrax. ${base}.`;
   if (l.illegal && l.resolved) return `Alignement à régler : ${base}. Les mouvements d’alignement proposés le rendent légal.`;
   return l.illegal ? `Alignement illégal : ${base}.` : `Alignement légal : ${base}.`;
 }

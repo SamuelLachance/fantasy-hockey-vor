@@ -442,7 +442,7 @@ for (const [rel, needles] of Object.entries(contracts)) {
 {
   const text = readFileSync(join(process.cwd(), "src/components/fantrax/FantraxLeagueHeader.tsx"), "utf8");
   const start = text.indexOf('<span aria-live="polite">');
-  const end = text.indexOf("</span>", text.lastIndexOf("Lecture des effectifs en direct"));
+  const end = text.indexOf("</span>", text.lastIndexOf("Vérification de la dernière publication"));
   assert(start > 0 && end > start, "FantraxLeagueHeader has a live status span");
   assert(!/fmtTime|fetchedAt/.test(text.slice(start, end)), "live status region carries no timestamp");
   assert((text.match(/aria-live=/g) ?? []).length === 1, "one live region in the header");

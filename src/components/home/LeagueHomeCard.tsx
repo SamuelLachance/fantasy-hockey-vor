@@ -118,12 +118,12 @@ export function LeagueHomeCard({ card, children }: { card: HomeCardData; childre
           </ul>
         </div>
       ) : card.syncedText ? (
-        <p className="text-sm text-emerald-200">{card.syncedText} : rien d’urgent.</p>
+        <p className="text-sm text-emerald-200">{card.syncedText}</p>
       ) : null}
 
       <nav aria-label={`Onglets de ${card.title}`} className="mt-auto">
         <ul className="flex flex-wrap gap-2">
-          {card.tabs.map((t) => (
+          {card.tabs.filter(t => card.tabs.length <= 3 || [card.defaultTab, "mon-equipe", "joueurs"].includes(t.tab)).map((t) => (
             <li key={t.tab}>
               <Link href={leagueTabPath(card.slug, t.tab, card.search)} prefetch={false} className="home-tab">
                 {t.label}
@@ -145,6 +145,13 @@ export function LeagueHomeCard({ card, children }: { card: HomeCardData; childre
             </li>
           ) : null}
         </ul>
+        {card.tabs.length > 3 && <details className="mt-2">
+          <summary>Autres outils</summary>
+          <div className="flex flex-wrap gap-2">
+            {card.tabs.filter(t => ![card.defaultTab, "mon-equipe", "joueurs"].includes(t.tab)).map(t =>
+              <Link key={t.tab} prefetch={false} className="home-tab" href={leagueTabPath(card.slug, t.tab, card.search)}>{t.label}</Link>)}
+          </div>
+        </details>}
       </nav>
     </section>
   );

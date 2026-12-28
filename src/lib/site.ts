@@ -38,7 +38,7 @@ export function leagueDataHref(slug: string, file: string): string {
   return withBuildVersion(withBasePath(`/leagues/${slug}/${file}`));
 }
 
-function withBuildVersion(path: string): string {
+export function withBuildVersion(path: string): string {
   const v = process.env.NEXT_PUBLIC_BUILD_TIME?.trim();
   if (!v) return path;
   return `${path}?v=${encodeURIComponent(v)}`;

@@ -92,6 +92,7 @@ export interface RosterEvaluation {
   issues: RosterIssue[];
   slots: SlotFills;
   dead: Array<{ id: string; slot: string; reason: DeadReason }>;
+  irUnverified?: boolean;
   healthyOnIr: string[];
   /** Minors players who can dress in the NHL today (no minor-league / injury flag). */
   movableFromMinors: string[];
@@ -208,6 +209,7 @@ export function evaluateRoster(
     issues,
     slots,
     dead,
+    ...(counts.ir > 0 && (!iconsKnown || healthyOnIr.some(id => !Number.isInteger(opts.healthyIrPeriods?.[id]))) ? { irUnverified: true } : {}),
     healthyOnIr,
     movableFromMinors,
   };

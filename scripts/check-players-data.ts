@@ -49,12 +49,19 @@ if (!Array.isArray(data.players) || data.players.length < MIN_PLAYERS) {
   );
 }
 
-const generatedAt = new Date(data.generatedAt).getTime();
+// The committed baseline ages even if every scheduled refresh succeeds.
+const inSeasonAt = (data as { inSeasonAt?: string }).inSeasonAt;
+const preflight = process.env.REFRESH_PREFLIGHT === "1";
+const generatedAt = Date.parse(inSeasonAt ?? data.generatedAt);
+if (!Number.isFinite(Date.parse(data.generatedAt))) errors.push("Invalid projection generation time");
+if (process.env.REQUIRE_TODAY === "1" && (!inSeasonAt || Math.abs(Date.now() - generatedAt) > 3600000)) {
+  errors.push("No new in-season data in this run");
+}
 if (!Number.isFinite(generatedAt)) {
   errors.push(`generatedAt is not a valid date: ${data.generatedAt}`);
 } else {
   const ageDays = (Date.now() - generatedAt) / (24 * 60 * 60 * 1000);
-  if (ageDays > STALE_FAIL_DAYS) {
+  if (ageDays > STALE_FAIL_DAYS && !preflight) {
     errors.push(
       `projections are ${ageDays.toFixed(0)} days old (fail after ${STALE_FAIL_DAYS}d) — regenerate before deploy`,
     );
@@ -90,9 +97,8 @@ if (!Number.isFinite(yahooFetched)) {
 } else {
   const yahooAgeDays = (Date.now() - yahooFetched) / (24 * 60 * 60 * 1000);
   if (yahooAgeDays > 180) {
-    errors.push(
-      `yahoo positions are ${yahooAgeDays.toFixed(0)} days old (fail after 180d)`,
-    );
+    // Old eligibility is a draft issue. Keep the NHL and Fantrax updates running.
+    (inSeasonAt ? warnings : errors).push(`yahoo positions are ${yahooAgeDays.toFixed(0)} days old — refresh eligibility`);
   } else if (yahooAgeDays > 90) {
     warnings.push(
       `yahoo positions are ${yahooAgeDays.toFixed(0)} days old — refresh before draft`,
@@ -304,18 +310,19 @@ if (topGoalie && topGoalieGpTooLow(topGoalie.gamesPlayed)) {
   );
 }
 
-const yahooPos = players.filter((p) => p.positionSource === "yahoo").length;
-if (players.length > 500 && yahooPos < players.length * 0.9) {
+const eligibleBoard = players.filter(p => !(p as { inSeason?: { newcomer?: boolean } }).inSeason?.newcomer);
+const yahooPos = eligibleBoard.filter((p) => p.positionSource === "yahoo").length;
+if (eligibleBoard.length > 500 && yahooPos < eligibleBoard.length * 0.9) {
   errors.push(
-    `Yahoo position coverage ${yahooPos}/${players.length} (${((100 * yahooPos) / players.length).toFixed(0)}%) below 90%`,
+    `Yahoo position coverage ${yahooPos}/${eligibleBoard.length} (${((100 * yahooPos) / eligibleBoard.length).toFixed(0)}%) below 90%`,
   );
-} else if (players.length > 500 && yahooPos < players.length * 0.95) {
+} else if (eligibleBoard.length > 500 && yahooPos < eligibleBoard.length * 0.95) {
   warnings.push(
-    `only ${yahooPos}/${players.length} players have Yahoo positions (${((100 * yahooPos) / players.length).toFixed(0)}%)`,
+    `only ${yahooPos}/${eligibleBoard.length} players have Yahoo positions (${((100 * yahooPos) / eligibleBoard.length).toFixed(0)}%)`,
   );
 }
 
-const top100 = players.filter((p) => p.rank <= 100);
+const top100 = [...eligibleBoard].sort((a,b) => a.rank - b.rank).slice(0,100);
 const yahooTop100 = top100.filter((p) => p.positionSource === "yahoo").length;
 if (top100.length >= 100 && yahooTop100 < 98) {
   errors.push(
@@ -463,9 +470,10 @@ if (boardBloat > 0) {
 }
 
 const playersBytes = readFileSync(PLAYERS_PATH).length;
-if (playersBytes > 1.5e6) {
+const boardBudget = inSeasonAt ? 1.5e6 + (players.length - eligibleBoard.length) * 1400 : 1.5e6;
+if (playersBytes > boardBudget) {
   errors.push(
-    `players.json is ${(playersBytes / 1e6).toFixed(2)}MB (max 1.5MB slim board) — re-run slim/regenerate`,
+    `players.json is ${(playersBytes / 1e6).toFixed(2)}MB (max ${boardBudget} bytes for this board) — re-run slim/regenerate`,
   );
 } else if (playersBytes > 1.1e6) {
   warnings.push(
@@ -527,6 +535,7 @@ if (!existsSync(DETAILS_PATH)) {
 for (const w of warnings) console.warn(`WARN: ${w}`);
 if (errors.length > 0) {
   for (const e of errors) console.error(`FAIL: ${e}`);
+  if (process.env.GITHUB_ACTIONS) for (const e of errors) console.error(`::warning title=Projection validation::${encodeURIComponent(e).replaceAll("%20", " ")}`);
   process.exit(1);
 }
 

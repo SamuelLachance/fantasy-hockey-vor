@@ -9,6 +9,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { CAPTAINS_DYNASTY, eligibleSlots, FANTRAX_DEFAULT_TEAM_ID, IR_ELIGIBLE_ICONS, NHL_SEASON_ID, SLAPSHOT, WAIVER_MIN_ROS_WEEKS, waiverMinDelta } from "../src/lib/fantrax/config";
 import { buildDailyPlan, indexSchedule, pickupAvailable, planCtx, type DailyPlan, type PlanInputs } from "../src/lib/fantrax/daily-plan";
+import { sundayBudget, weekUsage } from "../src/lib/fantrax/sunday";
 import { PLAN_KIT } from "../src/lib/fantrax/plan-kit";
 import { streamerWeek } from "../src/lib/fantrax/streamer-week";
 import { rosterPeriodsIn, torontoDateOfIso } from "../src/lib/fantrax/dates";
@@ -535,6 +536,34 @@ assert(plan.cap?.known === !!state.caps[FANTRAX_DEFAULT_TEAM_ID], "same-period c
     state: { ...fixture.state, claimsWeekStart: "2026-10-26", claims: { me: 1 } },
   };
   assert(streamerWeek(beforeDst, buildDailyPlan(beforeDst)) === null, "claim reset uses Eastern calendar dates across DST, without granting next Monday's credits this Monday");
+}
+
+// Saturday before / after the lock, stale counters and multiweek periods.
+{
+  const skaters = sundayBudget(52, 45, 9);
+  const starts = sundayBudget(8, 7, 1);
+  assert(skaters?.safe === 6 && skaters.left === 7 && skaters.cut === 3, "reserve one GP for Sunday");
+  assert(starts?.safe === 0 && starts.cut === 1 && !starts.blocked, "keep GS available independently");
+  assert(sundayBudget(52, 53, 2)?.blocked === true, "past cap");
+  assert(sundayBudget(52, null, 4) === null && sundayBudget(8, -1, 2) === null, "unknown never reads zero");
+  const saturday = "2027-01-02T15:00:00Z";
+  const week = (date: string, sp = 13, stamp = date, ok = true, capsReadAt?: string) => weekUsage(league, {
+    ...state, scoringPeriod: sp, fetchedAt: stamp, capsReadAt, fxpaOk: ok, caps: {
+      [input.teamId]: { gp: 45, gs: 7, gpMax: 52, gsMax: 8 },
+    },
+  }, values, input.schedule, input.teamId, Date.parse(date));
+  assert(week(saturday)?.gp === 45 && week(saturday)?.gsMax === 8 && !week(saturday)?.locked, "Saturday morning Eastern");
+  assert(week(saturday, 12)?.gp === null && week(saturday, 13, saturday, false)?.gs === null, "wrong week and missing reading");
+  assert(week(saturday, 13, "2027-01-02T04:30:00Z")?.gp === null, "previous local date, same UTC day");
+  assert(week(saturday, 13, saturday, false, saturday)?.gs === 7, "cap read survives a player flag failure");
+  const late = week("2027-01-03T03:00:00Z");
+  assert(late?.locked === true && !late.lastDay && late.number === 13 && !late.remaining.length, "locked Saturday stays Saturday");
+  assert(week("2027-01-03T15:00:00Z")?.lastDay === true, "Sunday morning");
+  const shortWeek = week("2026-12-26T15:00:00Z");
+  assert(shortWeek?.gpMax === 30 && shortWeek.gsMax === 5 && shortWeek.gp === null, "short period");
+  const longWeek = week("2027-02-07T15:00:00Z");
+  assert(longWeek?.number === 18 && longWeek.gpMax === 75 && !longWeek.lastDay && longWeek.finalDate === "2027-02-14", "no early reset");
+  assert(week("2027-06-01T15:00:00Z") === null, "offseason");
 }
 
 if (failed) process.exit(1);

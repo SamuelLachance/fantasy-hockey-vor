@@ -38,7 +38,7 @@ const ManagerNotebook = dynamic(() => import("./ManagerNotebook").then((m) => m.
  * maximum nobody ever read.
  */
 export function FantraxTeamTab({ slug }: { slug: string }) {
-  const { config, pack, limits, teamName, teamId, defaultTeamId, hasDynasty } = useFantraxLeague();
+  const { config, pack, limits, teamName, teamId, defaultTeamId, hasDynasty, bundle } = useFantraxLeague();
   const parts = pack?.parts;
   // The tile counts the INJURED_RESERVE status that fxea's rosters carry, so
   // it is a known IR count even without fxpa; only the injury icons (who is
@@ -52,8 +52,8 @@ export function FantraxTeamTab({ slug }: { slug: string }) {
   return (
     <div className="space-y-6">
       <nav aria-label="Gestion de votre équipe" className="flex flex-wrap gap-2 text-sm">
-        {[["effectif", "Effectif"], ...(hasDynasty ? [["portefeuille", "Vision à long terme"]] : []), ["carnet", "Carnet du DG"]].map(([id, label]) => (
-          <a key={id} href={`#${id}`} className="inline-flex min-h-11 items-center rounded-full border border-white/10 bg-white/5 px-4 text-slate-300 hover:border-cyan-400/40 hover:text-white">{label}</a>
+        {[["effectif-joueurs", "Joueurs"], ...(hasDynasty && config.features.keeperCutdown ? [["ecremage", "Protégés"]] : []), ...(hasDynasty ? [["portefeuille", "Vision à long terme"]] : []), ["carnet", "Carnet du DG"]].map(([id, label]) => (
+          <a key={id} href={`#${id}`} className="inline-flex min-h-11 items-center rounded-lg border border-white/10 bg-white/5 px-4 text-slate-300 hover:border-cyan-400/40 hover:text-white">{label}</a>
         ))}
       </nav>
       <FantraxPlanGate>
@@ -94,7 +94,7 @@ export function FantraxTeamTab({ slug }: { slug: string }) {
                     <dt className="text-xs uppercase tracking-wider text-slate-400" title={t.hint}>
                       {t.label}
                     </dt>
-                    <dd className="text-2xl font-bold tabular-nums text-white">
+                    <dd className="text-xl font-semibold tabular-nums text-white">
                       {t.n}
                       {t.max !== null ? (
                         <span className="text-base font-medium text-slate-400">
@@ -107,27 +107,25 @@ export function FantraxTeamTab({ slug }: { slug: string }) {
                   </div>
                 ))}
               </dl>
+              <details className="mt-3">
+                <summary>Postes et règles de l’effectif</summary>
+                <div className="flex flex-wrap gap-3 py-2 tabular-nums">
+                  {Object.entries(plan.legality.slots).map(([slot, fill]) => fill && <span key={slot} className={fill.filled > fill.max ? "text-rose-300" : "text-slate-100"}>
+                    {slot === "Skt" ? "Capitaine" : slot} {fill.filled}/{fill.max}
+                  </span>)}
+                </div>
+                {config.features.captainSlot && <p>Multiplicateur offensif du capitaine · {bundle?.league.sktMultiplier?.toLocaleString("fr-CA") ?? "à confirmer"}. Les bonus défensifs s’appliquent au poste D.</p>}
+                {config.features.minors && <p>Maximum de {limits.healthyIrGracePeriods} périodes d’alignement en santé sur la liste des blessés.</p>}
+              </details>
             </LeagueCard>
           );
         }}
       </FantraxPlanGate>
-      {hasDynasty && config.features.keeperCutdown ? <DynastyTeamCard /> : null}
-      {hasDynasty ? <PortfolioOutlook /> : null}
-      <ManagerNotebook />
-      {/* A salary-cap league's cap card and method note come with its league pack. */}
-      {parts ? <parts.TeamCap /> : null}
       <FantraxPlayerTable
         id="effectif-joueurs"
         title={`Joueurs de ${teamName(teamId)}`}
-        description={
-          hasDynasty && config.salaryCap
-            ? "Tout l’effectif par statut (actifs, réserve, blessés, mineures), classé par valeur dynastie : phase, salaire cette saison et la suivante, fin de contrat, avec la valeur de la saison et l’avis de Snake."
-            : hasDynasty
-            ? "Tout l’effectif, mineures comprises, classé par valeur dynastie : phase, écrémage 2027, conseil, avec la valeur de la saison et l’avis de Snake."
-            : config.features.minors
-              ? "Tout l’effectif, mineures comprises, avec les valeurs projetées et l’avis de Snake."
-              : "Tout l’effectif, réserve comprise, avec les valeurs projetées et l’avis de Snake."
-        }
+        description="Ouvre un joueur pour consulter sa projection, sa valeur et les avis de Snake."
+        compactFilters
         base="equipe"
         presets={[]}
         perPage={50}
@@ -135,6 +133,11 @@ export function FantraxTeamTab({ slug }: { slug: string }) {
         modeSwitch={false}
         key={slug}
       />
+      {hasDynasty && config.features.keeperCutdown ? <DynastyTeamCard /> : null}
+      {hasDynasty ? <PortfolioOutlook /> : null}
+      <ManagerNotebook />
+      {/* A salary-cap league's cap card and method note come with its league pack. */}
+      {parts ? <parts.TeamCap /> : null}
       {parts ? <parts.MethodNote /> : null}
     </div>
   );

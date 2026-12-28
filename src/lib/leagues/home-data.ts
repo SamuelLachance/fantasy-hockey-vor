@@ -12,8 +12,6 @@ import { fantraxLeague } from "@/lib/fantrax/config";
 import { teamDynastySummary, type TeamDynastySummary } from "@/lib/fantrax/dynasty-hints";
 import { parseDynasty } from "@/lib/fantrax/dynasty-index";
 import { formatDateFr } from "@/lib/draft/draft-copy";
-import { projectionAgeDays } from "@/lib/projection-age";
-import { plural } from "@/lib/fantrax/league-copy";
 import {
   categoryHomeCard,
   fantraxHomeCard,
@@ -103,8 +101,7 @@ export function homeProjectionLine(): string | null {
     const board = readBoard<{ source?: { projectionsGeneratedAt?: string } }>(entry.profileSlug ?? entry.slug);
     const at = board.source?.projectionsGeneratedAt;
     if (!at) return null;
-    const days = Math.floor(projectionAgeDays(at, process.env.NEXT_PUBLIC_BUILD_TIME));
-    return `Projections LNH du ${formatDateFr(at)} (${days < 1 ? "aujourd’hui" : `il y a ${days} ${plural(days, "jour", "jours")}`})`;
+    return `Projections LNH du ${formatDateFr(at)}`;
   } catch {
     return null;
   }

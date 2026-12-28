@@ -46,6 +46,22 @@ const opts = { minIntervalMs: GAP, retries: 1 };
   // performance.now() and Date.now() tick differently: allow half a millisecond.
   assert(min >= GAP - 0.5, `every gap is at least ${GAP} ms, overlapping reads included (${gaps.map((g) => g.toFixed(1)).join(", ")})`);
 
+  // No API key in URLs, exceptions from failed HTTP requests, or the client site.
+  const apiKey = "dummy-test-key";
+  let checked = false;
+  globalThis.fetch = (async (url, init) => {
+    assert(!String(url).includes(apiKey), "secret absent from URL");
+    const payload = JSON.parse(String(init?.body));
+    assert(init?.method === "POST" && payload.leagueId === "x" && payload.apiKey === apiKey, "server-side JSON auth");
+    checked = true;
+    return new Response("{}", { status: 403 });
+  }) as typeof fetch;
+  try {
+    await fxeaGet("getLeagueInfo", { leagueId: "x" }, { ...opts, apiKey });
+    assert(false, "HTTP failure reported");
+  } catch (e) {
+    assert(checked && !String(e).includes(apiKey), "no key in logged failure");
+  }
   if (failed) process.exit(1);
   console.log(`OK: fantrax throttle (7 requests, smallest gap ${min.toFixed(1)} ms of ${GAP})`);
 })();

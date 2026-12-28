@@ -7,8 +7,7 @@
  * - the baked snapshot (`<public>/{values,state,schedule}.json`, fetched with
  *   the build-time cache buster, 8 s timeout, one retry: see
  *   `snapshot-fetch.ts`) plus that league's league.json as a lazy JS chunk;
- * - live rosters and draft picks from fxea (CORS `*`, `credentials: "omit"`,
- *   no login), cached a couple of minutes in sessionStorage.
+ * - dated roster and draft updates from our own published state file.
  *
  * EVERYTHING here is keyed by the league's config: the module-level promise
  * caches, the sessionStorage overlay and the remembered team. Two Fantrax
@@ -17,15 +16,14 @@
  *
  * Storage access is wrapped: private windows and blocked site data throw.
  */
-import type { FxeaDraftResults, FxeaTeamRosters } from "./api-types";
-import { fxeaGet } from "./client";
+import { withBasePath } from "../site";
 import {
   CAPTAINS_DYNASTY,
   fantraxPublicFile,
   fantraxScheduleFile,
   type FantraxLeagueConfig,
 } from "./config";
-import { carryLiveDraft, liveOverlay, type LiveOverlay } from "./live";
+import { carryLiveDraft, type LiveOverlay } from "./live";
 import type { ContractsFile } from "./salary-cap";
 import type { PublicInjuries } from "./public-injuries";
 import { fetchSnapshotFile } from "./snapshot-fetch";
@@ -182,16 +180,7 @@ function writeSession(key: string, value: string): void {
   }
 }
 
-const BROWSER_REQUEST = { retries: 2, timeoutMs: 8_000 };
-
-/**
- * Live rosters (fatal if unreadable) and draft picks (optional) for the
- * lineup period that locks next. Two GETs, >= 1.1 s apart (client throttle).
- *
- * A failed draft read keeps `prev`'s live draft (`carryLiveDraft`, dated by
- * its own read) rather than letting the baked one show through; an overlay
- * with no live draft at all is not cached, so a reload asks Fantrax again.
- */
+/** Only the build can authenticate with Fantrax. Keep the actual source date. */
 export async function fetchLiveOverlay(
   rosterPeriod: number,
   opts: { force?: boolean; config?: FantraxLeagueConfig; prev?: LiveOverlay | null } = {},
@@ -202,17 +191,20 @@ export async function fetchLiveOverlay(
     const cached = parseLiveCache(readSession(key), Date.now(), rosterPeriod);
     if (cached) return cached;
   }
-  const rosters = await fxeaGet<FxeaTeamRosters>(
-    "getTeamRosters",
-    { leagueId: cfg.leagueId, period: rosterPeriod },
-    BROWSER_REQUEST,
-  );
-  const draft = await fxeaGet<FxeaDraftResults>(
-    "getDraftResults",
-    { leagueId: cfg.leagueId },
-    BROWSER_REQUEST,
-  ).catch(() => null);
-  const overlay = carryLiveDraft(opts.prev, liveOverlay(rosters, draft, Date.now(), rosterPeriod));
+  const url = withBasePath("/fantrax/" + fantraxPublicFile(cfg, "state.json"));
+  const response = await fetch(url + "?at=" + Math.floor(Date.now() / 60000), {
+    credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(8000),
+  });
+  if (!response.ok) throw new Error("Published roster unavailable");
+  const next = await response.json() as StateSnapshot;
+  const age = Date.now() - Date.parse(next.fetchedAt);
+  if (!(age >= 0 && age < 24 * 3600000) || next.rosterPeriod !== rosterPeriod ||
+      !next.rosters?.[cfg.defaultTeamId]?.length) throw new Error("Roster needs confirmation");
+  if (opts.prev && Date.parse(opts.prev.fetchedAt) > Date.parse(next.fetchedAt)) return opts.prev;
+  const overlay = carryLiveDraft(opts.prev, {
+    fetchedAt: next.fetchedAt, rosterPeriod, rosters: next.rosters, draft: next.draft,
+    draftAt: next.draft ? next.fetchedAt : null, recent: [], published: next,
+  });
   if (overlay.draft) writeSession(key, JSON.stringify(overlay));
   return overlay;
 }

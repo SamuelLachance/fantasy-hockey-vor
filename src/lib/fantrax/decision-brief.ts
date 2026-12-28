@@ -28,7 +28,7 @@ export const BRIEF_REFRESH_MS = {
   injuries: 24 * HOUR,
   waivers: 24 * HOUR,
   caps: 24 * HOUR,
-  projections: 14 * 24 * HOUR,
+  projections: 36 * HOUR,
   schedule: 48 * HOUR,
 } as const;
 
@@ -240,7 +240,7 @@ export function decisionBrief({
     }
   }
   if (legalSteps.length) {
-    actions.push({ id: "roster", tone: "rose", title: "Rendre l’effectif légal", detail: "Un effectif illégal ne marque aucun point pour la période d’alignement.", steps: legalSteps.slice(0, BRIEF_MAX_STEPS), hash: "alertes" });
+    actions.push({ id: "roster", tone: L.illegal ? "rose" : "amber", title: L.illegal ? "Rendre l’effectif légal" : "Remplacer les joueurs indisponibles", detail: L.illegal ? "Un effectif illégal ne marque aucun point pour la période d’alignement." : "Un joueur absent ne marque pas de points. Vérifie les remplaçants admissibles.", steps: legalSteps.slice(0, BRIEF_MAX_STEPS), hash: "alertes" });
   }
 
   // ---- salary cap: the fit's moves (the lineup below is planned after them)

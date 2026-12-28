@@ -167,3 +167,23 @@ input[type="search"]::-moz-search-clear-button {
     @apply inline-flex min-h-11 items-center gap-2 rounded-lg text-base font-semibold text-cyan-200 hover:text-white focus-visible:ring-2 focus-visible:ring-cyan-400 focus-visible:outline-none;
   }
 }
+
+/* League workspace */
+:root { --background: #07141d; --foreground: #e0edf3; --ice: #62decd; }
+body { background-image: linear-gradient(160deg,#0c2630 0,transparent 36rem); }
+main { font-variant-numeric: tabular-nums; }
+main :where(section,article) { scroll-margin-top: 1rem; }
+main :where(summary) { min-height: 2.75rem; padding-block: .65rem; color: #a3e9ee; cursor: pointer; }
+main :where(summary):focus-visible { outline: 2px solid var(--ice); outline-offset: 3px; }
+main :where(tbody tr:hover) { background: #16445566; }
+nav[aria-label="Sections de la ligue"] { border-top: 1px solid #92c9df26; }
+nav[aria-label="Sections de la ligue"] [aria-current] { background: #164455; border-radius: .6rem .6rem 0 0; }
+.week-watch { --tone: #67e8d4; border-inline-start: 4px solid var(--tone); border-radius: .65rem;
+  padding: .85rem 1rem .35rem; background: #0b2530; color: #cbe2ec; font-variant-numeric: tabular-nums; }
+.week-watch[data-risk=high] { --tone: #fda4af; background: #321a27; }
+.week-watch[data-risk=check] { --tone: #fed488; background: #282523; }
+.week-watch strong { font-size: 1.125rem; color: var(--tone); }
+.week-cols { display:grid; gap: .85rem; grid-template-columns: repeat(auto-fit,minmax(min(16rem,100%),1fr)); margin-block: .8rem; }
+.week-cols > * { min-width: 0; border-top: 1px solid #ffffff30; padding-top: .6rem; }
+.week-cols legend { font-weight: 600; }
+@media(max-width: 39rem) { .week-watch { padding-inline: .8rem; } .week-cols { gap:.55rem; } }

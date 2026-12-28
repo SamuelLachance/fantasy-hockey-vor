@@ -10,7 +10,7 @@
  *
  * Refit and scored leave-one-season-out by scripts/backtest-in-season-newcomers.ts.
  */
-import { USAGE_STATS, type UsageStat } from "./skater";
+import { USAGE_STATS, type Usage, type UsageStat, trailingMissed } from "./skater";
 
 /** Rate per game = a + b × ice time (min) + c × PP time (min), floored at 0. */
 export const NEWCOMER_RATE_LINES: Readonly<Record<"F" | "D", Readonly<Record<UsageStat, readonly [number, number, number]>>>> = {
@@ -52,4 +52,20 @@ export function newcomerRates(pos: "F" | "D", toi: number, pp: number, lines = N
 export function newcomerShare(pos: "F" | "D", toi: number, lines = NEWCOMER_SHARE_LINES): number {
   const [a, b] = lines[pos];
   return Math.max(0.05, Math.min(0.95, a + b * toi));
+}
+
+/** Fade a low preseason estimate only after a young skater earns a durable role.
+ *  The thresholds are conservative heuristics. No increase on a current absence. */
+export function youngRegularShare(base: number, pos: "F" | "D", played: readonly boolean[], role: Usage, age: number, priorGp: number): number {
+  if (!(age >= 18 && age <= 23 && priorGp >= 0 && priorGp <= 25) || trailingMissed(played)) return base;
+  const gp = played.filter(Boolean).length;
+  if (gp < 10 || gp < 0.9 * played.length) return base;
+  const toi = role.toi ?? 0;
+  const high = toi >= (pos === "D" ? 20 : 16);
+  const regular = high || toi >= (pos === "D" ? 18 : 14) || (toi >= (pos === "D" ? 16 : 12) && (role.pp ?? 0) >= 1.5);
+  if (!regular) return base;
+  // Perfect attendance is evidence of a role, never a promise of perfect health.
+  const target = (high ? 0.92 : 0.87) * gp / played.length;
+  const weight = Math.min(1, (gp - 9) / 11);
+  return base + weight * Math.max(0, target - base);
 }

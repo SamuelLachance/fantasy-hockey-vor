@@ -1,9 +1,12 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { RefreshCw } from "lucide-react";
 import { SnakeDisclaimerShort } from "@/components/snake/SnakeDisclaimer";
 import { fmtDateTime, fmtTime } from "@/lib/fantrax/league-copy";
 import { useFantraxLeague } from "./fantrax-league-context";
+
+const SundayBudget = dynamic(() => import("./SundayBudget").then(m => m.SundayBudget), { ssr: false });
 
 /**
  * The Captains Dynasty block of the league header, on every tab: the team
@@ -15,7 +18,7 @@ import { useFantraxLeague } from "./fantrax-league-context";
  * « Snake : … » chip), so each tab starts near the top.
  */
 export function FantraxLeagueHeader() {
-  const { teams, teamId, defaultTeamId, chooseTeam, plan, bundleState, state, live, liveState, draftLive, busy, refresh, teamName } =
+  const { config, bundle, nowMs, teams, teamId, defaultTeamId, chooseTeam, plan, bundleState, state, live, liveState, draftLive, busy, refresh, teamName } =
     useFantraxLeague();
   const mine = teamId === defaultTeamId;
   // Rosters read fine but the draft half failed (or never came): say which
@@ -24,13 +27,7 @@ export function FantraxLeagueHeader() {
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        {/* Phones: the picker below shows the team already. */}
-        <p className="hidden min-w-0 text-sm text-slate-400 sm:block">
-          Équipe affichée :{" "}
-          <span className="break-words text-base font-semibold text-white">{teamName(teamId)}</span>
-          {mine ? <span className="text-slate-400"> (mon équipe)</span> : null}
-        </p>
-        <div className="flex items-end gap-2">
+        <div className="flex w-full items-end gap-2">
           <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs font-medium uppercase tracking-wider text-slate-400 sm:flex-none">
             Équipe
             <select
@@ -55,7 +52,7 @@ export function FantraxLeagueHeader() {
               className={`h-4 w-4 ${busy ? "animate-spin motion-reduce:animate-none" : ""}`}
               aria-hidden="true"
             />
-            Actualiser
+            Relire l’effectif
           </button>
         </div>
       </div>
@@ -74,6 +71,21 @@ export function FantraxLeagueHeader() {
         </p>
       )}
 
+      {bundle && state && nowMs ? (
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-300">
+          {([["Effectif", live?.fetchedAt ?? state.fetchedAt, 24], ["Projections", bundle.values.projectionsAt, 36],
+            ["Calendrier", bundle.schedule.updatedAt, 48]] as const).map(([name, at, hours]) => {
+            const age = nowMs - Date.parse(at);
+            const late = !(age >= 0 && age <= hours * 3600000);
+            return <span key={name} className={late ? "font-medium text-amber-200" : undefined}>
+              {name} · {Number.isFinite(age) ? fmtDateTime(at) : "date inconnue"}{late ? " · à vérifier" : ""}
+            </span>;
+          })}
+        </div>
+      ) : null}
+      {config.features.gamesCaps ? <SundayBudget /> : null}
+      <details className="text-sm">
+        <summary>Sources, état des lectures et limites de l’outil</summary>
       {/* Only the status words are live: the read times sit outside the
           region, so the 90 s draft polling never re-announces them. */}
       <p className="text-sm text-slate-400">
@@ -91,15 +103,15 @@ export function FantraxLeagueHeader() {
               {"Données détaillées indisponibles : plan de la dernière synchronisation (Actualiser pour réessayer)."}
             </span>
           ) : liveState === "ready" && live ? (
-            <span className="text-cyan-300">{draftBehind ? "Effectifs en direct de Fantrax" : "Effectifs et repêchage en direct de Fantrax"}</span>
+            <span className="text-cyan-300">{draftBehind ? "Effectifs publiés" : "Effectifs et repêchage publiés"}</span>
           ) : liveState === "error" ? (
             <span className="text-amber-200">
               {live
-                ? "Fantrax injoignable : effectifs de la dernière lecture en direct"
-                : "Fantrax injoignable : effectifs de la dernière synchronisation."}
+                ? "Dernier effectif publié"
+                : "Effectif à confirmer dans Fantrax."}
             </span>
           ) : (
-            <span>Lecture des effectifs en direct…</span>
+            <span>Vérification de la dernière publication…</span>
           )}
         </span>
         {bundleState !== "error" && live && (liveState === "ready" || liveState === "error") ? (
@@ -122,15 +134,7 @@ export function FantraxLeagueHeader() {
           </span>
         ) : null}
       </p>
-      {/* Every width, before the first « Snake : … » chip (lineup, waivers, draft), not after them. */}
-      <p className="text-xs text-slate-400">
-        <span className="sm:hidden">Outil non officiel, en lecture seule : il ne modifie jamais votre équipe.</span>
-        <span className="max-sm:hidden">
-          {
-            "Outil non officiel, en lecture seule : il ne se connecte jamais à votre compte et ne modifie jamais votre équipe. Faites les changements vous-même dans Fantrax."
-          }
-        </span>
-      </p>
+      </details>
       <SnakeDisclaimerShort className="max-w-3xl" foldOnPhones />
     </div>
   );

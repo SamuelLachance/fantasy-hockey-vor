@@ -1,5 +1,6 @@
 "use client";
 
+import { RecentTakes } from "@/components/snake/RecentTakes";
 import Link from "next/link";
 import { ArrowRight, ExternalLink, Mic } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -88,6 +89,7 @@ export function SnakeDetail({
         {(rec ? rec.row.pr : probable) ? <SnakeProbableMark /> : null}
       </div>
 
+      <RecentTakes playerKey={snakeKey} />
       {current.state === "error" ? (
         <p className="mt-2 text-sm text-slate-300">
           {"La synthèse n’a pas pu être chargée. "}

@@ -79,7 +79,6 @@ for (const pr of profiles) {
         r1((st.toiPerGame ?? 0) / 60),
       ] as (string | number)[];
     });
-  const p = proj?.projection ?? null;
   cards.set(pr.id, {
     id: pr.id,
     n: pr.name,
@@ -98,33 +97,10 @@ for (const pr of profiles) {
       : null,
     inj: pr.injury ? { tr: pr.injury.trend ?? null, d: pr.injury.durabilityScore ?? null } : null,
     hist,
-    cur: proj?.inSeason && proj.inSeason.gp > 0 ? { gp: proj.inSeason.gp, s: proj.inSeason.stats } : null,
-    injNow: proj?.inSeason?.injury
-      ? {
-          st: proj.inSeason.injury.status,
-          ret: proj.inSeason.injury.returnDate,
-          out: proj.inSeason.injury.gamesOut,
-          note: proj.inSeason.injury.note,
-          since: proj.inSeason.injury.since ?? null,
-        }
-      : null,
-    proj: p
-      ? pr.isGoalie
-        ? { gp: proj!.gamesPlayed, w: r1(p.wins ?? 0), sv: r3(p.savePct ?? 0), gaa: proj!.gamesPlayed > 0 && (p.savePct ?? 0) > 0 ? Math.round((((p.saves ?? 0) * (1 - p.savePct!)) / p.savePct! / proj!.gamesPlayed) * 100) / 100 : 0, so: r1(p.shutouts ?? 0) }
-        : {
-            gp: proj!.gamesPlayed,
-            g: r1(p.goals ?? 0),
-            a: r1(p.assists ?? 0),
-            ppp: r1(p.powerplayPoints ?? 0),
-            sog: r1(p.shots ?? 0),
-            hit: r1(p.hits ?? 0),
-            blk: r1(p.blocks ?? 0),
-            pim: r1(p.penaltyMinutes ?? 0),
-          }
-      : null,
+    proj: null,
   });
 }
-// organisation players without a profile: identity and draft only
+// Add directory identities before joining the daily projection feed.
 for (const r of rosters) {
   if (cards.has(r.id)) continue;
   const bio = orgBios[String(r.id)];
@@ -146,6 +122,49 @@ for (const r of rosters) {
     hist: [],
     proj: null,
   });
+}
+
+// An NHL debut can precede both a complete profile and an organisation entry.
+for (const proj of players.players) {
+  const pr = cards.get(proj.id);
+  const p = proj.projection;
+  cards.set(proj.id, {
+    num: null, bd: null, from: null, h: null, w: null, sh: null,
+    dr: null, k: null, inj: null, hist: [],
+    ...pr,
+    id: proj.id,
+    n: pr?.n ?? proj.name,
+    t: proj.team,
+    pos: proj.positions?.length ? proj.positions : pr?.pos ?? [proj.isGoalie ? "G" : "F"],
+    g: proj.isGoalie,
+    cur: proj.inSeason && proj.inSeason.gp > 0 ? { gp: proj.inSeason.gp, s: proj.inSeason.stats } : null,
+    injNow: proj.inSeason?.injury
+      ? {
+          st: proj.inSeason.injury.status,
+          ret: proj.inSeason.injury.returnDate,
+          out: proj.inSeason.injury.gamesOut,
+          note: proj.inSeason.injury.note,
+          since: proj.inSeason.injury.since ?? null,
+        }
+      : null,
+    proj: p
+      ? proj.isGoalie
+        ? { gp: proj.gamesPlayed, w: r1(p.wins ?? 0), sv: r3(p.savePct ?? 0), gaa: proj.gamesPlayed > 0 && (p.savePct ?? 0) > 0 ? Math.round((((p.saves ?? 0) * (1 - p.savePct!)) / p.savePct! / proj.gamesPlayed) * 100) / 100 : 0, so: r1(p.shutouts ?? 0) }
+        : {
+            gp: proj.gamesPlayed,
+            g: r1(p.goals ?? 0),
+            a: r1(p.assists ?? 0),
+            ppp: r1(p.powerplayPoints ?? 0),
+            sog: r1(p.shots ?? 0),
+            hit: r1(p.hits ?? 0),
+            blk: r1(p.blocks ?? 0),
+            pim: r1(p.penaltyMinutes ?? 0),
+          }
+      : null,
+  });
+}
+for (const row of players.players) {
+  if (cards.get(row.id)?.proj?.gp !== row.gamesPlayed) throw new Error(`Missing or stale projection for NHL ${row.id}`);
 }
 
 // ---------------------------------------------------------------- league parts

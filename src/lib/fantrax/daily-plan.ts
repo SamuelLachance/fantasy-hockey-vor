@@ -901,7 +901,9 @@ export function buildDailyPlan(input: PlanInputs): DailyPlan {
   // period that was next to lock then (not at today's target): days played
   // since the sync are neither in `used` nor lost. A sync from before this
   // scoring period counts nothing, so the whole period is projected.
-  const capUsed = state.caps[teamId];
+  const stamp = Date.parse(state.capsReadAt ?? state.fetchedAt);
+  const recent = stamp <= nowMs && nowMs - stamp <= 12 * 3600000 && torontoDate(stamp) === torontoDate(nowMs);
+  const capUsed = recent && (state.fxpaOk || !!state.capsReadAt) && sp?.number === state.scoringPeriod ? state.caps[teamId] : undefined;
   const sameSp = sp ? state.scoringPeriod === sp.number : false;
   const syncMs = Date.parse(state.fetchedAt);
   const syncTarget = lineupTarget(league.rosterPeriods, index, syncMs, config, input.kit);
@@ -909,7 +911,7 @@ export function buildDailyPlan(input: PlanInputs): DailyPlan {
   // The sync bakes the scoring period of its own target, so `sameSp` puts
   // `syncTarget` inside this period.
   const capFrom =
-    sameSp && syncTarget
+    capUsed && sameSp && syncTarget
       ? Math.min(target?.number ?? syncTarget.number, syncTarget.number)
       : (spDays[0]?.number ?? 0);
   const capDays = spDays.filter((p) => p.number >= capFrom);
@@ -1072,7 +1074,7 @@ export function buildDailyPlan(input: PlanInputs): DailyPlan {
   const before = (byDay: number[]) =>
     sum(byDay.filter((_, i) => target !== null && capDays[i]!.number < target.number));
   const waiverCap: WaiverCap | null =
-    cap && (gpMax !== null || gsMax !== null)
+    cap?.known && (gpMax !== null || gsMax !== null)
       ? { gpMax, gsMax, gpUsed: usedGp + before(gpByDay), gsUsed: usedGs + before(gsByDay) }
       : null;
   // ---- games-cap plan (FX-8): the optimizer fills every seat every day, so
@@ -1085,7 +1087,7 @@ export function buildDailyPlan(input: PlanInputs): DailyPlan {
   // benched players still took free seats), +11.8 [7.7, 15.9] over its
   // single per-period bar once fixed, +56.4 [46.6, 66.1] over starting the
   // best projected lineup every day.
-  if (cap && waiverCap && target) {
+  if (cap?.known && waiverCap && target && syncMs <= nowMs && torontoDate(syncMs) === torontoDate(nowMs)) {
     // On the counted roster only (Active + Reserve): Minors / IR players the
     // per-day lineups may borrow cannot all come up at once (the counted
     // maximum), and bars read off that deeper roster bench players the
@@ -1093,10 +1095,19 @@ export function buildDailyPlan(input: PlanInputs): DailyPlan {
     const counted = dayCands.map((cands) => cands.filter((c) => c.status === "ACTIVE" || c.status === "RESERVE"));
     const policy = capDayPlan(counted, slotCounts, slotOrder, waiverCap);
     if (policy && (policy.skater !== null || policy.goalie !== null)) {
-      cap.bench = { skater: policy.skater, goalie: policy.goalie, gain: round(policy.gain, 1) };
       const benched = withCapBench(tonightCands, policy);
       const res = optimizeLineup(benched, slotCounts, slotOrder);
-      lineup = toPlanLineup(res, ctx, target.number);
+      const candidate = toPlanLineup(res, ctx, target.number);
+      const active = candidate.slots.filter(x => x.id != null).length;
+      const promoted = new Set([...fixes, ...reserveFills, ...candidate.moves
+        .filter(m => m.from === "MINORS" || m.from === "INJURED_RESERVE").map(m => m.id)]);
+      const reserve = evaluation.counts.counted + promoted.size - deadOut - active;
+      // A cap-saving bench move is useless if it makes the roster illegal.
+      if (active <= limits.maxActive && reserve >= 0 && reserve <= limits.maxReserve &&
+          active + reserve >= limits.minTotal && fixes.every(id => fixTo[id] !== "ACTIVE" || candidate.slots.some(a => a.id === id))) {
+        lineup = candidate;
+        cap.bench = { skater: policy.skater, goalie: policy.goalie, gain: round(policy.gain, 1) };
+      }
     }
   }
   const minDelta = waiverMinDelta(config, sp ? rosterPeriodsIn(league.rosterPeriods, sp).length : config.cadence.scoringPeriodDays);
@@ -1250,9 +1261,9 @@ export function buildDailyPlan(input: PlanInputs): DailyPlan {
     const filled = lineup ? lineup.slots.filter((x) => x.slot === s && !!x.id).length : 0;
     alerts.push({ level: filled >= f.max ? "info" : "warn", code: "empty-slot", slot: s, count: f.empty, ...(filled >= f.max ? { resolved: true } : {}) });
   }
-  const promotedTonight = (tonightRes?.moves ?? []).filter((m) => m.from === "MINORS" || m.from === "INJURED_RESERVE").length;
-  const afterMoves =
-    evaluation.counts.counted + Math.max(promotedTonight, fixes.length + reserveFills.length) - deadOut;
+  const promotedTonight = new Set([...fixes, ...reserveFills, ...(lineup?.moves ?? [])
+    .filter(m => m.from === "MINORS" || m.from === "INJURED_RESERVE").map(m => m.id)]);
+  const afterMoves = evaluation.counts.counted + promotedTonight.size - deadOut;
   if (afterMoves > maxCounted) {
     alerts.push({ level: "warn", code: "over-max-after-moves", count: afterMoves, limit: maxCounted });
   }

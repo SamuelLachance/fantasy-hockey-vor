@@ -3,7 +3,6 @@
 import { ArrowLeftRight, BookOpen, Crosshair, Lightbulb, Scale } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { assetsOf, CAPTAINS_LOTTERY, type AssetLeague, type AssetRecord, type PickInput, type TeamAssets } from "@/lib/dynasty/asset-score";
-import { fxeaGet } from "@/lib/fantrax/client";
 import { fantraxPublicFile } from "@/lib/fantrax/config";
 import { fmtMoney } from "@/lib/fantrax/money";
 import { capSeasonLabel } from "@/lib/fantrax/salary-copy";
@@ -51,7 +50,10 @@ export function TradeTab() {
       (f) => !cancelled && setRecords(f.players),
       () => !cancelled && setErr(true),
     );
-    fxeaGet<FxeaPicks>("getDraftPicks", { leagueId: config.leagueId }, { retries: 2, timeoutMs: 8_000 }).then(
+    fetchSnapshotFile<FxeaPicks>(fantraxPublicFile(config, "state.json")).then(data => {
+      if (!Array.isArray(data.futureDraftPicks)) throw new Error("Picks unavailable");
+      return data;
+    }).then(
       (j) =>
         !cancelled &&
         setPicks((j.futureDraftPicks ?? []).map((p) => ({ year: p.year, round: p.round, owner: p.currentOwnerTeamId, original: p.originalOwnerTeamId }))),

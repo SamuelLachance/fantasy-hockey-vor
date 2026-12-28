@@ -21,7 +21,7 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { SKATER_SHARE_K, updatedGameShare } from "../src/lib/in-season";
 import { gamesFromRows, playedFlags, priorUsageOf, trimCurrentAbsence } from "../src/lib/inseason/live";
-import { newcomerRates, newcomerShare } from "../src/lib/inseason/newcomer";
+import { newcomerRates, newcomerShare, youngRegularShare } from "../src/lib/inseason/newcomer";
 import { gamesShareNow, restOfSeasonRates, USAGE_STATS, usageNow, type Usage, type UsageStat } from "../src/lib/inseason/skater";
 
 let failed = 0;
@@ -92,10 +92,13 @@ const espn = {
 };
 const goalieRows = [{ playerId: 5, goalieFullName: "Goalie Five", teamAbbrevs: "MTL", gamesPlayed: 7, wins: 4, shutouts: 1, saves: 190, shotsAgainst: 205 }];
 const responses = (withGames: boolean) => [
-  ...(withGames ? [{ match: "skater/timeonice?isAggregate=false&isGame=true", body: { data: gameRows, total: gameRows.length } }] : []),
-  { match: "skater/timeonice?cayenneExp=seasonId=20252026", body: { data: prior(0) } },
-  { match: "skater/timeonice?cayenneExp=seasonId=20242025", body: { data: prior(1) } },
-  { match: "skater/summary?", body: { data: summary } },
+  ...(withGames ? [
+    { match: 'skater/timeonice?isAggregate=false&isGame=true&cayenneExp=gameDate<="2026-09-30 23:59:59" and gameDate>="2026-09-30" and gameTypeId=2', body: { data: [], total: 0 } },
+    { match: 'skater/timeonice?isAggregate=false&isGame=true&cayenneExp=gameDate<="2026-10-12 23:59:59" and gameDate>="2026-10-01" and gameTypeId=2', body: { data: gameRows, total: gameRows.length } },
+  ] : []),
+  { match: "skater/timeonice?isAggregate=false&isGame=false&cayenneExp=gameTypeId=2 and seasonId<=20252026 and seasonId>=20252026", body: { data: prior(0) } },
+  { match: "skater/timeonice?isAggregate=false&isGame=false&cayenneExp=gameTypeId=2 and seasonId<=20242025 and seasonId>=20242025", body: { data: prior(1) } },
+  { match: "skater/summary?isAggregate=false&isGame=false&cayenneExp=gameTypeId=2 and seasonId<=20262027 and seasonId>=20262027", body: { data: summary } },
   { match: "skater/realtime?", body: { data: realtime } },
   { match: "skater/faceoffwins?", body: { data: faceoffs } },
   { match: "goalie/summary?", body: { data: goalieRows } },
@@ -203,6 +206,21 @@ const ratesOf = (b: P, usage: Usage, gp: number) => {
   check("fallback: goals still from shots × regressed shooting %", near(p1.projection.goals!, r1(tot(1).goals + rates1.goals * ros1), 0.11), `${p1.projection.goals} vs ${tot(1).goals + rates1.goals * ros1}`);
   const p2 = out.get(2)!;
   check("fallback: the absent player on the season totals", near(p2.inSeason.rosGames, r1(10 * updatedGameShare(base[1]!.gamesPlayed / 82, 0, 10, SKATER_SHARE_K))), String(p2.inSeason.rosGames));
+}
+
+// Role, participation and availability gates on a regular rookie.
+{
+  const full = Array<boolean>(20).fill(true);
+  const share = (played = full, age = 19, prior = 1, toi = 16, base = 0.5) =>
+    youngRegularShare(base, "F", played, { toi, pp: 0, toiRatio: 1, ppRatio: 1 }, age, prior);
+  check("earned first-line role", near(share(), 0.92, 1e-6));
+  check("small samples", share(full.slice(0,9)) === 0.5 && share(full.slice(0,10)) < 0.55);
+  check("young veteran", share(full, 22, 70) === 0.5);
+  check("older arrival", share(full, 27) === 0.5);
+  check("depth minutes", share(full, 19, 0, 11) === 0.5);
+  check("current absence", share([...full, false]) === 0.5);
+  check("intermittent lineup", share([false, false, false, ...full]) === 0.5);
+  check("strong projection protected", share(full, 20, 3, 19, 0.96) === 0.96);
 }
 
 if (failed > 0) {

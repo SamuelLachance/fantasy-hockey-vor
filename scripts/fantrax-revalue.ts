@@ -78,13 +78,13 @@ for (const [fid, row] of Object.entries(players)) {
 
 const nextValues: ValuesSnapshot = {
   ...values,
-  projectionsAt: dataset.generatedAt,
+  projectionsAt: (dataset as { inSeasonAt?: string }).inSeasonAt ?? dataset.generatedAt,
   players: Object.fromEntries(Object.entries(players).sort((a, b) => a[0].localeCompare(b[0]))),
 };
 
 const nextPool: PoolSnapshot = {
   ...pool,
-  projectionsAt: dataset.generatedAt,
+  projectionsAt: (dataset as { inSeasonAt?: string }).inSeasonAt ?? dataset.generatedAt,
   players: pool.players.map((rec) => {
     const value = nextValues.players[rec.id];
     if (rec.src !== "p" || value?.src !== "proj") return rec;
@@ -112,7 +112,7 @@ const plan = buildDailyPlan({
   values: nextValues,
   schedule,
   teamId: today.teamId,
-  nowMs: Date.parse(today.generatedAt),
+  nowMs: process.argv.includes("--daily") ? Date.now() : Date.parse(today.generatedAt),
   config: CFG,
   vor,
   contracts,
